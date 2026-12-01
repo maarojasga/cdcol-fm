@@ -30,6 +30,7 @@ class EstadoLocal:
     def __init__(self) -> None:
         self._conversaciones: dict[tuple[str, str], Conversacion] = {}
         self._cuotas: dict[tuple[str, str], int] = {}
+        self._pedidos: dict[str, dict[str, Any]] = {}
         self._candado = threading.Lock()
 
     def conversacion(self, usuario: str, id_conv: str) -> Conversacion:
@@ -40,10 +41,23 @@ class EstadoLocal:
         pass  # en memoria ya quedó
 
     def contar_pregunta(self, usuario: str) -> int:
+        return self.sumar("preguntas", usuario, 1)
+
+    def sumar(self, tipo: str, usuario: str, n: int) -> int:
+        """Suma ``n`` al contador de hoy de ``usuario`` y devuelve el total."""
         with self._candado:
-            clave = (usuario, _hoy())
-            self._cuotas[clave] = self._cuotas.get(clave, 0) + 1
+            clave = (f"{tipo}/{usuario}", _hoy())
+            self._cuotas[clave] = self._cuotas.get(clave, 0) + n
             return self._cuotas[clave]
+
+    def guardar_pedido(self, pedido: dict[str, Any]) -> None:
+        with self._candado:
+            self._pedidos[pedido["id"]] = pedido
+
+    def pedidos(self, usuario: str) -> list[dict[str, Any]]:
+        with self._candado:
+            propios = [p for p in self._pedidos.values() if p["usuario"] == usuario]
+        return sorted(propios, key=lambda p: p["creado"], reverse=True)[:20]
 
     def url_imagen(self, relativa: str) -> str:
         return f"/api/imagen/{relativa}"
@@ -83,12 +97,23 @@ class EstadoS3:
         self._escribir(f"conversaciones/{usuario}/{id_conv}.json", mensajes)
 
     def contar_pregunta(self, usuario: str) -> int:
-        # leer y escribir no es atómico: dos preguntas simultáneas pueden contar una. Para un
-        # grupo pequeño basta; el freno duro es el límite de gasto de la cuenta de Anthropic
-        clave = f"cuotas/{_hoy()}/{usuario}.json"
-        n = (self._leer(clave) or 0) + 1
-        self._escribir(clave, n)
-        return n
+        return self.sumar("preguntas", usuario, 1)
+
+    def sumar(self, tipo: str, usuario: str, n: int) -> int:
+        # leer y escribir no es atómico: dos pedidos simultáneos pueden contar uno. Para un
+        # grupo pequeño basta; los frenos duros son el límite de gasto de Anthropic y MaxVcpus
+        clave = f"cuotas/{_hoy()}/{tipo}/{usuario}.json"
+        total = (self._leer(clave) or 0) + n
+        self._escribir(clave, total)
+        return int(total)
+
+    def guardar_pedido(self, pedido: dict[str, Any]) -> None:
+        self._escribir(f"pedidos/{pedido['usuario']}/{pedido['id']}.json", pedido)
+
+    def pedidos(self, usuario: str) -> list[dict[str, Any]]:
+        r = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=f"{self.prefijo}pedidos/{usuario}/")
+        claves = sorted(r.get("Contents", []), key=lambda o: o["LastModified"], reverse=True)[:20]
+        return [self._leer(o["Key"].removeprefix(self.prefijo)) for o in claves]
 
     def url_imagen(self, relativa: str) -> str:
         clave = f"{self.prefijo}imagenes/{relativa}"

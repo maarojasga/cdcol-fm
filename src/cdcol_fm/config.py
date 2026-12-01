@@ -45,6 +45,9 @@ class Zona(BaseModel):
     estado: EstadoZona = EstadoZona.activa
     conservar_embeddings: bool = False
     productos: list[str] = []
+    # Zona que cubre todo el país y solo se calcula por pedido (ADR 0006): ard-mes exige la lista
+    # de bloques y recorta la búsqueda de escenas a ellos, no al bbox de la zona
+    por_pedido: bool = False
 
     @model_validator(mode="after")
     def _bbox_valido(self) -> Zona:

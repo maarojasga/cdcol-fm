@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import re
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,14 +19,32 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from cdcol_fm.chat.agente import responder
+from cdcol_fm.chat.agente import Seleccion, responder
+from cdcol_fm.chat.area import Area, AreaInvalida
 from cdcol_fm.chat.datos import Almacen
 from cdcol_fm.chat.estado import EstadoLocal, EstadoS3
-from cdcol_fm.chat.herramientas import CARPETA_IMAGENES, ErrorHerramienta, esquinas, mapa
+from cdcol_fm.chat.pedidos import (
+    CUOTA_DIARIA,
+    MES_MINIMO,
+    ZONA_NACIONAL,
+    Calculadora,
+    meses_entre,
+    planear,
+    resumen_estado,
+    ultimo_mes_completo,
+)
+from cdcol_fm.chat.herramientas import (
+    CARPETA_IMAGENES,
+    ErrorHerramienta,
+    bloques_del_area,
+    esquinas,
+    mapa,
+)
 from cdcol_fm.config import RAIZ_CONFIG
 
 CARPETA_WEB = RAIZ_CONFIG.parent / "web"
 USUARIO_LOCAL = "local"
+_MES = re.compile(r"^\d{4}-\d{2}$")
 
 
 class NoAutorizado(Exception):
@@ -62,19 +81,77 @@ class Cognito:
 
 
 def zonas(almacen: Almacen) -> list[dict[str, Any]]:
-    """Zonas con datos y, por bloque, sus meses y su contorno (para dibujarlos en el mapa)."""
-    return [
-        {"zona": z, "bloques": [
+    """Zonas con datos y, por bloque, sus meses y su contorno (para dibujarlos en el mapa).
+
+    La zona nacional va siempre primero, aunque esté vacía: es donde se piden cálculos nuevos.
+    """
+    salida = [
+        {"zona": z, "por_pedido": z == ZONA_NACIONAL, "bloques": [
             {"id": b, "meses": almacen.meses(z, b), "esquinas": esquinas(b, z)}
             for b in almacen.bloques(z)
         ]}
         for z in almacen.zonas()
     ]
+    if not any(z["zona"] == ZONA_NACIONAL for z in salida):
+        salida.append({"zona": ZONA_NACIONAL, "por_pedido": True, "bloques": []})
+    salida.sort(key=lambda z: z["zona"] != ZONA_NACIONAL)
+    for z in salida:
+        if z["por_pedido"]:
+            z["meses_posibles"] = meses_entre(MES_MINIMO, ultimo_mes_completo())
+    return salida
 
 
 def _dentro(base: Path, relativa: str) -> Path | None:
     ruta = (base / relativa).resolve()
     return ruta if ruta.is_file() and ruta.is_relative_to(base.resolve()) else None
+
+
+def _seleccion(pedido: dict[str, Any]) -> Seleccion:
+    """La selección de la página: zona, bloques o área dibujada, y periodo (AAAA-MM)."""
+    periodo = pedido.get("meses") or {}
+    desde, hasta = periodo.get("desde") or None, periodo.get("hasta") or None
+    for m in (desde, hasta):
+        if m is not None and not _MES.match(str(m)):
+            raise ValueError(f"mes inválido: {m} (se espera AAAA-MM)")
+    if desde and hasta and desde > hasta:
+        raise ValueError("el periodo termina antes de empezar")
+    return Seleccion(
+        zona=pedido.get("zona") or None,
+        bloques=pedido.get("bloques") or None,
+        area=Area.desde_geojson(pedido.get("area")),
+        desde=desde,
+        hasta=hasta,
+    )
+
+
+def _resumen_area(
+    almacen: Almacen, sel: Seleccion, calculadora: Calculadora | None
+) -> dict[str, Any]:
+    """Qué hay calculado en el área y, en la zona nacional con periodo, el plan de lo que falta."""
+    if not sel.zona or sel.area is None:
+        raise ValueError("faltan la zona y el área")
+    tocados = bloques_del_area(almacen, sel.zona, sel.area)
+    salida: dict[str, Any] = {
+        "bloques_calculados": sorted(tocados),
+        "km2": round(sel.area.km2(_crs(sel.zona)), 4),
+        "puede_calcular": calculadora is not None and sel.zona == ZONA_NACIONAL,
+        "plan": None,
+    }
+    if sel.zona == ZONA_NACIONAL and sel.desde and sel.hasta:
+        activos = calculadora.activos() if calculadora else set()
+        try:
+            salida["plan"] = planear(almacen, sel.area, sel.desde, sel.hasta, activos).a_dict()
+        except ErrorHerramienta as e:  # el área sirve para mirar aunque no se pueda pedir
+            salida["plan_error"] = str(e)
+    elif sel.zona != ZONA_NACIONAL and not tocados:
+        raise ErrorHerramienta(f"el área dibujada no toca bloques calculados de {sel.zona}")
+    return salida
+
+
+def _crs(zona: str) -> str:
+    from cdcol_fm.chat.herramientas import _pais
+
+    return str(_pais(zona).grilla.crs)
 
 
 def _publicar(figura: dict[str, Any], estado: Any) -> dict[str, Any]:
@@ -91,9 +168,35 @@ def crear_servidor(
     estado: Any = None,
     autenticacion: Any = None,
     cuota_diaria: int | None = None,
+    calculadora: Calculadora | None = None,
 ) -> ThreadingHTTPServer:
-    """``autenticacion=None`` deja entrar a todos (solo para 127.0.0.1)."""
+    """``autenticacion=None`` deja entrar a todos (solo para 127.0.0.1). Sin ``calculadora`` no
+    se pueden pedir cálculos (en local no hay Batch)."""
     estado = estado or EstadoLocal()
+
+    def _nuevo_pedido(usuario: str, sel: Seleccion) -> tuple[int, dict[str, Any]]:
+        if calculadora is None:
+            return 501, {"error": "aquí no se pueden pedir cálculos (solo en la página de AWS)"}
+        if sel.zona != ZONA_NACIONAL or sel.area is None or not (sel.desde and sel.hasta):
+            return 400, {"error": "un pedido necesita un área y un periodo en la zona nacional"}
+        plan = planear(almacen, sel.area, sel.desde, sel.hasta, calculadora.activos())
+        if not plan.n_faltan:
+            return 400, {"error": "no falta nada: todo está calculado o en proceso"}
+        if estado.sumar("calculo", usuario, 0) + plan.n_faltan > CUOTA_DIARIA:
+            return 429, {"error": f"el pedido pasaría el máximo de {CUOTA_DIARIA} bloques × "
+                                  "meses por día; pide un área o un periodo más chico"}
+        estado.sumar("calculo", usuario, plan.n_faltan)
+        pedido = calculadora.enviar(plan, usuario)
+        estado.guardar_pedido(pedido)
+        return 200, resumen_estado(pedido, {})
+
+    def _pedidos(usuario: str) -> list[dict[str, Any]]:
+        propios = estado.pedidos(usuario)
+        if not calculadora or not propios:
+            return propios
+        ids = [t["trabajo"] for p in propios for t in p["trabajos"]]
+        estados = calculadora.estados(ids)
+        return [resumen_estado(p, estados) for p in propios]
 
     class Manejador(BaseHTTPRequestHandler):
         def _enviar(self, codigo: int, cuerpo: bytes, tipo: str) -> None:
@@ -129,9 +232,11 @@ def crear_servidor(
                 if url.path.startswith("/api/imagen/"):  # en local; en S3 van firmadas
                     self._archivo(_dentro(CARPETA_IMAGENES, url.path.removeprefix("/api/imagen/")))
                     return
-                self._usuario()
+                usuario = self._usuario()
                 if url.path == "/api/zonas":
                     self._json(zonas(almacen))
+                elif url.path == "/api/pedidos":
+                    self._json(_pedidos(usuario))
                 elif url.path == "/api/mapa":
                     bloques = [b for b in q.get("bloques", "").split(",") if b] or None
                     _, figura = mapa(almacen, q["zona"], q["capa"], q["mes"], bloques)
@@ -144,16 +249,38 @@ def crear_servidor(
                 self._json({"error": str(e)}, 400)
 
         def do_POST(self) -> None:  # noqa: N802
-            if urlparse(self.path).path != "/api/chat":
+            ruta = urlparse(self.path).path
+            if ruta not in ("/api/chat", "/api/mapa", "/api/area", "/api/pedidos"):
                 self._json({"error": "no existe"}, 404)
                 return
             try:
                 usuario = self._usuario()
+                largo = int(self.headers.get("Content-Length", 0))
+                if largo > 200_000:
+                    raise ValueError("pedido demasiado grande")
+                pedido = json.loads(self.rfile.read(largo) or b"{}")
+                sel = _seleccion(pedido)
+                if ruta == "/api/area":
+                    self._json(_resumen_area(almacen, sel, calculadora))
+                    return
+                if ruta == "/api/pedidos":
+                    codigo, respuesta = _nuevo_pedido(usuario, sel)
+                    self._json(respuesta, codigo)
+                    return
+                if ruta == "/api/mapa":
+                    _, figura = mapa(almacen, sel.zona or "", pedido["capa"], pedido["mes"],
+                                     None if sel.area else sel.bloques, sel.area)
+                    self._json(_publicar(figura or {}, estado))
+                    return
             except NoAutorizado as e:
                 self._json({"error": str(e)}, 401)
                 return
-            largo = int(self.headers.get("Content-Length", 0))
-            pedido = json.loads(self.rfile.read(largo) or b"{}")
+            except (ErrorHerramienta, AreaInvalida, KeyError, ValueError) as e:
+                self._json({"error": str(e)}, 400)
+                return
+            self._chat(usuario, pedido, sel)
+
+        def _chat(self, usuario: str, pedido: dict[str, Any], sel: Seleccion) -> None:
             pregunta = (pedido.get("pregunta") or "").strip()
             if not pregunta:
                 self._json({"error": "falta la pregunta"}, 400)
@@ -162,7 +289,8 @@ def crear_servidor(
                 self._json({"error": "la pregunta es muy larga (máximo 2000 caracteres)"}, 400)
                 return
             if cuota_diaria and estado.contar_pregunta(usuario) > cuota_diaria:
-                self._json({"error": f"llegaste al máximo de {cuota_diaria} preguntas por día"}, 429)
+                aviso = f"llegaste al máximo de {cuota_diaria} preguntas por día"
+                self._json({"error": aviso}, 429)
                 return
             id_conv = pedido.get("conversacion") or uuid.uuid4().hex
             if not id_conv.isalnum():
@@ -170,8 +298,7 @@ def crear_servidor(
                 return
             conv = estado.conversacion(usuario, id_conv)
             try:
-                r = responder(conv, pregunta, almacen, pedido.get("zona"),
-                              pedido.get("bloques") or None, cliente)
+                r = responder(conv, pregunta, almacen, sel, cliente)
             except Exception as e:  # el error de la API (llave, cuota, red) se muestra en la página
                 self._json({"error": f"{type(e).__name__}: {e}"}, 502)
                 return
@@ -193,4 +320,4 @@ def servidor_de_entorno(almacen: Almacen, puerto: int) -> ThreadingHTTPServer:
     autenticacion = Cognito() if os.environ.get("CDCOL_AUTH") == "cognito" else None
     cuota = int(os.environ["CDCOL_CUOTA_DIARIA"]) if os.environ.get("CDCOL_CUOTA_DIARIA") else None
     return crear_servidor(almacen, puerto, estado=estado, autenticacion=autenticacion,
-                          cuota_diaria=cuota)
+                          cuota_diaria=cuota, calculadora=Calculadora.de_entorno())

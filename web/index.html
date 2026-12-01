@@ -21,7 +21,26 @@
     <div id="mapa"></div>
     <div id="controles" class="tarjeta">
       <label>Zona <select id="zona"></select></label>
-      <label>Mes <select id="mes"></select></label>
+      <fieldset>
+        <legend>Área</legend>
+        <div class="botones">
+          <button type="button" id="dibujar-rect" title="Arrastra sobre el mapa">Rectángulo</button>
+          <button type="button" id="dibujar-pol" title="Clic por vértice; doble clic cierra">Polígono</button>
+          <button type="button" id="borrar-area" disabled>Borrar</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Periodo</legend>
+        <label>Desde <select id="desde"></select></label>
+        <label>Hasta <select id="hasta"></select></label>
+      </fieldset>
+      <label>Mes del visor
+        <span class="linea-tiempo">
+          <button type="button" id="mes-ant" aria-label="Mes anterior">◀</button>
+          <select id="mes"></select>
+          <button type="button" id="mes-sig" aria-label="Mes siguiente">▶</button>
+        </span>
+      </label>
       <label>Capa
         <select id="capa">
           <option value="">Ninguna</option>
@@ -34,9 +53,17 @@
           <option value="vh">Radar VH</option>
         </select>
       </label>
-      <p id="seleccion">Haz clic en los bloques para elegir dónde preguntar.</p>
+      <p id="seleccion">Dibuja un área o haz clic en los bloques para elegir dónde preguntar.</p>
+      <div id="plan" hidden>
+        <p id="plan-texto"></p>
+        <button type="button" id="calcular" hidden>Calcular lo que falta</button>
+      </div>
     </div>
     <div id="leyenda" class="tarjeta" hidden></div>
+    <div id="panel-pedidos" class="tarjeta" hidden>
+      <strong>Mis pedidos</strong>
+      <ul id="lista-pedidos"></ul>
+    </div>
   </section>
   <section id="lado-chat">
     <div id="mensajes" aria-live="polite">

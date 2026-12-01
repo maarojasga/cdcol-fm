@@ -12,7 +12,7 @@ import pytest
 import xarray as xr
 
 from cdcol_fm.chat import herramientas
-from cdcol_fm.chat.agente import Conversacion, responder
+from cdcol_fm.chat.agente import Conversacion, Seleccion, responder
 from cdcol_fm.chat.datos import Almacen
 from cdcol_fm.chat.herramientas import ErrorHerramienta, ejecutar
 
@@ -32,9 +32,11 @@ def _escribir(tmp_path: Any) -> Almacen:
     from cdcol_fm.ard.bandas import BANDAS_ARD
     from cdcol_fm.ard.escritura import escribir_mes
 
-    for i, b in enumerate(BLOQUES):
-        x = 10.0 * (i * LADO + np.arange(LADO) + 0.5)
-        y = 1000.0 - 10.0 * (np.arange(LADO) + 0.5)
+    for b in BLOQUES:
+        # la esquina noroeste del bloque en la grilla nacional (bloques de 10 240 m)
+        col, fila = (int(p) for p in b[1:].split("_y"))
+        x = col * 10240.0 + 10.0 * (np.arange(LADO) + 0.5)
+        y = (fila + 1) * 10240.0 - 10.0 * (np.arange(LADO) + 0.5)
         for mes in MESES:
             ds = xr.Dataset(coords={"time": pd.Timestamp(f"{mes}-01"), "y": y, "x": x})
             for banda in BANDAS_ARD:
@@ -153,7 +155,8 @@ def _cliente_ndvi() -> ClienteFalso:
 def test_el_bucle_ejecuta_herramientas_y_completa_la_seleccion(almacen: Almacen) -> None:
     cliente = _cliente_ndvi()
     conv = Conversacion()
-    r = responder(conv, "¿Cómo está la vegetación?", almacen, "macarena", [BLOQUES[0]], cliente)
+    r = responder(conv, "¿Cómo está la vegetación?", almacen,
+                  Seleccion("macarena", [BLOQUES[0]]), cliente)
     assert r.texto == "El NDVI mediano es 0,5."
     # la zona y los bloques que el modelo omitió salen de la selección del mapa
     assert r.pasos[0]["entrada"] == {"variable": "ndvi", "zona": "macarena",
@@ -176,14 +179,14 @@ def test_un_error_de_herramienta_vuelve_al_modelo(almacen: Almacen) -> None:
         _respuesta("end_turn", Bloque(type="text", text="No hay lluvia en el cubo.")),
     ])
     conv = Conversacion()
-    r = responder(conv, "¿Cuánto llovió?", almacen, "macarena", None, cliente)
+    r = responder(conv, "¿Cuánto llovió?", almacen, Seleccion("macarena"), cliente)
     assert r.pasos[0]["error"] is True
     assert conv.mensajes[2]["content"][0]["is_error"] is True
 
 
 def test_rechazo_del_modelo(almacen: Almacen) -> None:
     cliente = ClienteFalso([_respuesta("refusal")])
-    r = responder(Conversacion(), "...", almacen, "macarena", None, cliente)
+    r = responder(Conversacion(), "...", almacen, Seleccion("macarena"), cliente)
     assert "No puedo responder" in r.texto
 
 
@@ -196,7 +199,11 @@ def test_servidor_local(almacen: Almacen) -> None:
     base = f"http://127.0.0.1:{servidor.server_address[1]}"
     try:
         zonas = json.load(urllib.request.urlopen(f"{base}/api/zonas"))
-        assert zonas[0]["zona"] == "macarena" and len(zonas[0]["bloques"]) == 2
+        # la zona nacional va primero aunque esté vacía: ahí se piden cálculos nuevos
+        assert [z["zona"] for z in zonas] == ["colombia", "macarena"]
+        assert zonas[0]["por_pedido"] and zonas[0]["bloques"] == []
+        assert zonas[0]["meses_posibles"][0] == "2019-01"
+        assert len(zonas[1]["bloques"]) == 2
         pedido = urllib.request.Request(
             f"{base}/api/chat", method="POST", headers={"Content-Type": "application/json"},
             data=json.dumps({"zona": "macarena", "pregunta": "¿Vegetación?"}).encode(),
@@ -243,7 +250,9 @@ class S3Falso:
         with open(ruta, "rb") as f:
             self.objetos[(bucket, clave)] = f.read()
 
-    def generate_presigned_url(self, _op: str, Params: dict[str, str], **_: Any) -> str:  # noqa: N803
+    def generate_presigned_url(  # noqa: N803 (nombre del parámetro de boto3)
+        self, _op: str, Params: dict[str, str], **_: Any
+    ) -> str:
         return f"https://firmada/{Params['Key']}"
 
 
@@ -264,7 +273,7 @@ def test_estado_s3_guarda_la_conversacion_y_publica_imagenes(almacen: Almacen) -
     s3 = S3Falso()
     estado = EstadoS3("s3://cubo", s3)
     conv = estado.conversacion("a@b.co", "c1")
-    responder(conv, "¿Vegetación?", almacen, "macarena", None, _cliente_ndvi())
+    responder(conv, "¿Vegetación?", almacen, Seleccion("macarena"), _cliente_ndvi())
     estado.guardar("a@b.co", "c1", conv)
     # al volver a leerla (otra instancia de Lambda) los bloques son dicts reenviables
     leida = estado.conversacion("a@b.co", "c1")
@@ -314,3 +323,197 @@ def test_servidor_exige_sesion_y_respeta_la_cuota(almacen: Almacen) -> None:
     finally:
         servidor.shutdown()
         servidor.server_close()
+
+
+def _area_en_pixeles(filas: slice, cols: slice) -> dict[str, Any]:
+    """Polígono (lon/lat) que cubre esos píxeles del primer bloque sintético (centros adentro)."""
+    from pyproj import Transformer
+
+    a_lonlat = Transformer.from_crs("EPSG:9377", "EPSG:4326", always_xy=True)
+    oeste, norte = 479 * 10240.0, 183 * 10240.0  # esquina noroeste de BLOQUES[0]
+    x0, x1 = oeste + 10.0 * cols.start + 1, oeste + 10.0 * cols.stop - 1
+    y1, y0 = norte - 10.0 * filas.start - 1, norte - 10.0 * filas.stop + 1
+    esquinas = [(x0, y1), (x1, y1), (x1, y0), (x0, y0), (x0, y1)]
+    anillo = [list(a_lonlat.transform(x, y)) for x, y in esquinas]
+    return {"type": "Polygon", "coordinates": [anillo]}
+
+
+def test_area_dibujada_recorta_las_cifras(almacen: Almacen) -> None:
+    from cdcol_fm.chat.area import Area
+
+    # 4 × 4 píxeles del primer bloque, lejos de la columna sin dato óptico
+    area = Area.desde_geojson(_area_en_pixeles(slice(2, 6), slice(4, 8)))
+    assert area is not None
+    assert herramientas.bloques_del_area(almacen, "macarena", area) == {BLOQUES[0]: 16}
+    salida, _ = ejecutar(almacen, "estadistica", {"zona": "macarena", "variable": "ndvi",
+                                                  "meses": ["2024-01"]}, area)
+    enero = salida["por_mes"][0]
+    assert enero["pixeles"] == 16 and enero["bloques"] == 1 and enero["con_dato_pct"] == 100.0
+    # en febrero la mitad norte (filas 0-7) no tuvo vista limpia: el área cae toda ahí
+    cal, _ = ejecutar(almacen, "calidad", {"zona": "macarena", "meses": ["2024-02"]}, area)
+    assert cal["por_mes"][0]["sin_vista_optica_limpia_pct"] == 100.0
+    # la imagen recortada es RGBA y transparente fuera del área
+    _, figura = ejecutar(almacen, "mapa", {"zona": "macarena", "capa": "color",
+                                           "mes": "2024-01"}, area)
+    assert [p["bloque"] for p in figura["piezas"]] == [BLOQUES[0]]
+    import rasterio
+
+    with rasterio.open(herramientas.CARPETA_IMAGENES / figura["piezas"][0]["imagen"]) as f:
+        assert f.count == 4
+        alfa = f.read(4)
+    assert 0 < (alfa > 0).sum() < alfa.size
+
+
+def test_area_fuera_o_invalida(almacen: Almacen) -> None:
+    from cdcol_fm.chat.area import Area, AreaInvalida
+
+    lejos = Area.desde_geojson({"type": "Polygon",
+                                "coordinates": [[[-70, 5], [-69.9, 5], [-69.9, 5.1], [-70, 5]]]})
+    with pytest.raises(ErrorHerramienta, match="no toca"):
+        ejecutar(almacen, "calidad", {"zona": "macarena"}, lejos)
+    for mala in ({"type": "Point", "coordinates": [0, 0]},
+                 {"type": "Polygon", "coordinates": [[[0, 0], [1, 1]]]},
+                 {"type": "Polygon", "coordinates": [[[0, 0], [200, 0], [0, 1], [0, 0]]]}):
+        with pytest.raises(AreaInvalida):
+            Area.desde_geojson(mala)
+    assert Area.desde_geojson(None) is None
+
+
+def test_el_periodo_y_el_area_completan_las_herramientas(almacen: Almacen) -> None:
+    from cdcol_fm.chat.area import Area
+
+    area = Area.desde_geojson(_area_en_pixeles(slice(2, 6), slice(4, 8)))
+    cliente = _cliente_ndvi()
+    conv = Conversacion()
+    sel = Seleccion("macarena", area=area, desde="2024-02", hasta="2024-02")
+    r = responder(conv, "¿Cómo está la vegetación?", almacen, sel, cliente)
+    assert r.pasos[0]["entrada"]["meses"] == ["2024-02"]
+    assert "bloques" not in r.pasos[0]["entrada"]  # con área no se fijan bloques
+    assert r.pasos[0]["salida"]["por_mes"][0]["pixeles"] == 16
+    contexto = conv.mensajes[0]["content"]
+    assert "área dibujada de 0.00 km²" in contexto and "periodo 2024-02 a 2024-02" in contexto
+
+
+def test_servidor_area_y_mapa_por_post(almacen: Almacen) -> None:
+    from cdcol_fm.chat.servidor import crear_servidor
+
+    servidor = crear_servidor(almacen, 0)
+    hilo = threading.Thread(target=servidor.serve_forever, daemon=True)
+    hilo.start()
+    base = f"http://127.0.0.1:{servidor.server_address[1]}"
+
+    def post(ruta: str, cuerpo: dict[str, Any]) -> tuple[int, Any]:
+        pedido = urllib.request.Request(f"{base}{ruta}", method="POST",
+                                        headers={"Content-Type": "application/json"},
+                                        data=json.dumps(cuerpo).encode())
+        try:
+            with urllib.request.urlopen(pedido) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    try:
+        area = _area_en_pixeles(slice(2, 6), slice(4, 8))
+        codigo, datos = post("/api/area", {"zona": "macarena", "area": area})
+        assert codigo == 200 and datos["bloques_calculados"] == [BLOQUES[0]]
+        assert 0 <= datos["km2"] < 0.01  # 4 × 4 píxeles de 10 m, redondeado a 2 decimales
+        assert not datos["puede_calcular"] and datos["plan"] is None
+        codigo, figura = post("/api/mapa", {"zona": "macarena", "capa": "ndvi", "mes": "2024-01",
+                                            "area": area})
+        assert codigo == 200 and len(figura["piezas"]) == 1
+        assert post("/api/area", {"zona": "macarena", "area": {"type": "Point"}})[0] == 400
+        assert post("/api/mapa", {"zona": "macarena", "capa": "ndvi", "mes": "2024-1"})[0] == 400
+        assert post("/api/chat", {"zona": "macarena", "pregunta": "x",
+                                  "meses": {"desde": "2024-05", "hasta": "2024-01"}})[0] == 400
+    finally:
+        servidor.shutdown()
+
+
+def test_plan_de_pedido_separa_lo_hecho_lo_que_corre_y_lo_que_falta(tmp_path: Any) -> None:
+    from cdcol_fm.chat.area import Area
+    from cdcol_fm.chat.pedidos import meses_entre, planear
+
+    # zona nacional con los dos bloques sintéticos ya calculados en enero y febrero
+    almacen = _escribir_en(tmp_path, "colombia")
+    # un área que toca los dos bloques calculados y el de al lado (x481_y182), sin calcular
+    area = Area.desde_geojson(_rectangulo_bloques(479, 481, 182))
+    assert area is not None
+    plan = planear(almacen, area, "2024-01", "2024-03", activos={("2024-03", "x481_y182")})
+    assert plan.bloques == ["x479_y182", "x480_y182", "x481_y182"]
+    assert plan.hechos["2024-01"] == ["x479_y182", "x480_y182"]
+    assert plan.faltan == {"2024-01": ["x481_y182"], "2024-02": ["x481_y182"],
+                           "2024-03": ["x479_y182", "x480_y182"]}
+    assert plan.en_proceso["2024-03"] == ["x481_y182"]
+    d = plan.a_dict()
+    assert (d["total"], d["calculados"], d["en_proceso"], d["faltan"]) == (9, 4, 1, 4)
+    assert d["estimacion"]["usd"] > 0
+    assert meses_entre("2023-11", "2024-02") == ["2023-11", "2023-12", "2024-01", "2024-02"]
+    with pytest.raises(ErrorHerramienta, match="máximo"):
+        planear(almacen, area, "2023-01", "2024-03")
+    with pytest.raises(ErrorHerramienta, match="antes de"):
+        planear(almacen, area, "2015-01", "2015-02")
+
+
+def test_pedido_lanza_un_trabajo_por_mes_con_lo_que_falta(tmp_path: Any) -> None:
+    from cdcol_fm.chat.area import Area
+    from cdcol_fm.chat.pedidos import Calculadora, planear, resumen_estado
+
+    class BatchFalso:
+        def __init__(self) -> None:
+            self.enviados: list[dict[str, Any]] = []
+
+        def submit_job(self, **kw: Any) -> dict[str, str]:
+            self.enviados.append(kw)
+            return {"jobId": f"j{len(self.enviados)}"}
+
+        def describe_jobs(self, jobs: list[str]) -> dict[str, Any]:
+            return {"jobs": [{"jobId": j, "status": "SUCCEEDED" if j == "j1" else "RUNNING"}
+                             for j in jobs]}
+
+    almacen = _escribir_en(tmp_path, "colombia")
+    area = Area.desde_geojson(_rectangulo_bloques(479, 481, 182))
+    assert area is not None
+    plan = planear(almacen, area, "2024-01", "2024-02")
+    batch = BatchFalso()
+    calc = Calculadora("cola", "def", "s3://b/zonas", batch)
+    pedido = calc.enviar(plan, "ale@x.co")
+    assert [t["mes"] for t in pedido["trabajos"]] == ["2024-01", "2024-02"]
+    assert batch.enviados[0]["parameters"] == {"zona": "colombia", "mes": "2024-01",
+                                               "bloques": "x481_y182"}
+    estado = resumen_estado(pedido, calc.estados(["j1", "j2"]))
+    assert estado["estado"] == "en proceso"
+    assert resumen_estado(pedido, {"j1": {"estado": "SUCCEEDED"},
+                                   "j2": {"estado": "SUCCEEDED"}})["estado"] == "listo"
+
+
+def test_zona_nacional_recorta_la_busqueda_a_los_bloques() -> None:
+    from cdcol_fm.ard.bloques import bloque, recortar_a_bloques
+    from cdcol_fm.config import cargar_pais, cargar_zona
+
+    zona = cargar_zona("colombia")
+    assert zona.por_pedido
+    pais = cargar_pais("colombia")
+    recortada = recortar_a_bloques(zona, [bloque("x479_y182", pais), bloque("x480_y182", pais)])
+    oeste, sur, este, norte = recortada.bbox
+    assert este - oeste < 0.25 and norte - sur < 0.15  # dos bloques, no el país
+
+
+def _escribir_en(tmp_path: Any, zona: str) -> Almacen:
+    """Los datos sintéticos de `_escribir`, pero bajo otra zona."""
+    base = _escribir(tmp_path / "datos")
+    import shutil
+
+    shutil.move(str(tmp_path / "datos" / "macarena"), str(tmp_path / "datos" / zona))
+    return Almacen(base.raiz)
+
+
+def _rectangulo_bloques(col0: int, col1: int, fila: int) -> dict[str, Any]:
+    """Rectángulo lon/lat que cubre el interior de los bloques col0..col1 de una fila."""
+    from pyproj import Transformer
+
+    t = Transformer.from_crs("EPSG:9377", "EPSG:4326", always_xy=True)
+    x0, x1 = col0 * 10240.0 + 100, (col1 + 1) * 10240.0 - 100
+    y0, y1 = fila * 10240.0 + 100, (fila + 1) * 10240.0 - 100
+    anillo = [list(t.transform(x, y)) for x, y in [(x0, y0), (x1, y0), (x1, y1), (x0, y1),
+                                                   (x0, y0)]]
+    return {"type": "Polygon", "coordinates": [anillo]}

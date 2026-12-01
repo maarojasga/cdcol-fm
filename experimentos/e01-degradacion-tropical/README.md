@@ -115,6 +115,22 @@ uv run cdcol experimento e01
 Salida en `data/experimentos/e01/`: `resultados.csv` (una fila por brazo × pliegue × semilla ×
 presupuesto × estrato) y `veredicto.md`.
 
+### ARD usado
+
+Los 12 meses de 2024 de los 15 bloques, calculados en AWS Batch (ADR 0005) el 19-nov-2026, ya sin
+el desfase de +1000 de S2. Copia que no expira en `s3://<bucket>/permanente/macarena/`.
+
+- **Commit:** `67f0fae9355c5063277c7ed81c71457e34b7bb82`. Los ítems dicen `67f0fae…-modificado`
+  porque al construir la imagen había un cambio sin commit en `infra/aws/cdcol-aws.sh` (quitar el
+  paginador de AWS CLI). Ese archivo no entra en la imagen del cálculo, así que el código que
+  produjo el ARD es exactamente `67f0fae`. Desde entonces el script solo marca cambios en lo que
+  copia cada imagen.
+- **Imagen:** etiqueta `67f0fae` en el repositorio ECR `cdcol-fm`, digest
+  `sha256:f436a327ca3dac980616bd1367dff3da544d5726b8cf15972b5d10be6fb1a0d0`. ECR solo guarda las 3
+  últimas imágenes: si se borra, se reconstruye desde el commit y el digest permite compararla.
+- Junio y julio se relanzaron porque Fargate Spot interrumpió dos veces su primer trabajo; el
+  resultado no depende del intento.
+
 ## Pendiente antes de correrlo de verdad
 
 1. **Fijar los bloques.** `cdcol elegir-bloques e01 --escribir` (necesita red) y commit de

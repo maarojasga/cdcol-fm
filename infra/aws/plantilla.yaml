@@ -13,19 +13,26 @@ Parameters:
     Type: Number
     Default: 25
     Description: Gasto mensual que dispara alertas (al 50, 80 y 100 %), sin contar créditos
-  DiasExpiracion:
+  DiasGlacier:
     Type: Number
     Default: 30
-    Description: Días que vive lo que está bajo zonas/ (ADR 0003). permanente/ no expira
+    Description: Días tras los que zonas/ pasa a Glacier Instant Retrieval (se lee igual, ~80 % más barato)
+  DiasExpiracion:
+    Type: Number
+    Default: 0
+    Description: Días que vive lo que está bajo zonas/ (ADR 0003). 0 = no se borra solo (se borra a mano). permanente/ no expira
   MaxVcpus:
     Type: Number
-    Default: 8
-    Description: Tope de vCPU simultáneas (8 = dos meses en paralelo). Es el freno de gasto duro
+    Default: 48
+    Description: Tope de vCPU simultáneas (48 = doce meses en paralelo). Más vCPU no sube el costo de un pedido, solo lo termina antes
   VpcId:
     Type: AWS::EC2::VPC::Id
   Subredes:
     Type: List<AWS::EC2::Subnet::Id>
     Description: Subredes públicas (las de la VPC por defecto). Con IP pública no hace falta NAT
+
+Conditions:
+  ZonasExpiran: !Not [!Equals [!Ref DiasExpiracion, 0]]
 
 Resources:
   Bucket:
@@ -38,10 +45,15 @@ Resources:
         RestrictPublicBuckets: true
       LifecycleConfiguration:
         Rules:
+          # guardar un bloque-mes un año cuesta menos que recalcularlo una vez (ADR 0006): en vez
+          # de borrarlo pronto se abarata. Los objetos de menos de 128 KB no se mueven
           - Id: zonas-expiran
             Status: Enabled
             Prefix: zonas/
-            ExpirationInDays: !Ref DiasExpiracion
+            Transitions:
+              - TransitionInDays: !Ref DiasGlacier
+                StorageClass: GLACIER_IR
+            ExpirationInDays: !If [ZonasExpiran, !Ref DiasExpiracion, !Ref AWS::NoValue]
           - Id: subidas-incompletas
             Status: Enabled
             AbortIncompleteMultipartUpload:
@@ -59,6 +71,10 @@ Resources:
             Status: Enabled
             Prefix: cuotas/
             ExpirationInDays: 7
+          - Id: pedidos-expiran
+            Status: Enabled
+            Prefix: pedidos/
+            ExpirationInDays: 90
       # el mapa de la página pinta imágenes con URL firmada: el navegador exige CORS para usarlas.
       # Solo lectura; sin la firma no se lee nada
       CorsConfiguration:
@@ -135,6 +151,10 @@ Resources:
               - Effect: Allow
                 Action: s3:ListBucket
                 Resource: !GetAtt Bucket.Arn
+              # Sentinel-1 GRD del registro de datos abiertos (requester pays: paga la cuenta)
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: arn:aws:s3:::sentinel-s1-l1c/*
 
   EntornoComputo:
     Type: AWS::Batch::ComputeEnvironment
@@ -165,8 +185,17 @@ Resources:
       PlatformCapabilities: [FARGATE]
       Timeout:
         AttemptDurationSeconds: 21600  # 6 h; un mes de La Macarena tardó ~2,5 h en Actions
+      # Fargate Spot puede quitarle la máquina a la tarea: eso se reintenta hasta 5 veces. Un
+      # error del código (la tarea termina con código distinto de 0) no se reintenta
       RetryStrategy:
-        Attempts: 2  # Fargate Spot puede interrumpir la tarea; se reintenta una vez
+        Attempts: 5
+        EvaluateOnExit:
+          - OnStatusReason: "Your Spot Task was interrupted*"
+            Action: RETRY
+          - OnStatusReason: "Host EC2*"
+            Action: RETRY
+          - OnReason: "*"
+            Action: EXIT
       Parameters:
         zona: macarena
         mes: "2024-01"
@@ -196,6 +225,9 @@ Resources:
         JobRoleArn: !GetAtt RolTarea.Arn
         Environment:
           - { Name: NO_COLOR, Value: "1" }
+          # radar desde s3://sentinel-s1-l1c (ADR 0005): sin el límite de descargas de CDSE.
+          # Las llaves de CDSE quedan para volver a "cdse" si hiciera falta
+          - { Name: CDCOL_S1_ORIGEN, Value: aws }
         Secrets:
           - Name: CDSE_S3_ACCESS_KEY
             ValueFrom: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/cdcol-fm/cdse-access-key

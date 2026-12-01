@@ -18,6 +18,13 @@ Parameters:
     Type: Number
     Default: 40
     Description: Preguntas por persona y día
+  ColaBatch:
+    Type: String
+    Description: ARN de la cola de Batch de la pila cdcol-fm, a la que van los pedidos de cálculo
+  CuotaCalculo:
+    Type: Number
+    Default: 200
+    Description: Bloques × meses que una persona puede pedir calcular por día
 
 Conditions:
   HayImagen: !Not [!Equals [!Ref ImagenWeb, ""]]
@@ -178,6 +185,16 @@ Resources:
                   - !Sub arn:aws:s3:::${BucketDatos}/conversaciones/*
                   - !Sub arn:aws:s3:::${BucketDatos}/imagenes/*
                   - !Sub arn:aws:s3:::${BucketDatos}/cuotas/*
+                  - !Sub arn:aws:s3:::${BucketDatos}/pedidos/*
+              # pedidos de cálculo (ADR 0006): solo esa cola y esa definición de trabajo
+              - Effect: Allow
+                Action: batch:SubmitJob
+                Resource:
+                  - !Ref ColaBatch
+                  - !Sub arn:aws:batch:${AWS::Region}:${AWS::AccountId}:job-definition/cdcol-ard-mes*
+              - Effect: Allow
+                Action: [batch:ListJobs, batch:DescribeJobs]
+                Resource: "*"
               - Effect: Allow
                 Action: s3:ListBucket
                 Resource: !Sub arn:aws:s3:::${BucketDatos}
@@ -206,6 +223,9 @@ Resources:
           CDCOL_ESTADO: !Sub s3://${BucketDatos}
           CDCOL_AUTH: cognito
           CDCOL_CUOTA_DIARIA: !Ref CuotaDiaria
+          CDCOL_COLA: !Ref ColaBatch
+          CDCOL_DEFINICION: cdcol-ard-mes  # por nombre: siempre la última revisión
+          CDCOL_CUOTA_CALCULO: !Ref CuotaCalculo
           ANTHROPIC_API_KEY_SSM: /cdcol-fm/anthropic-api-key
           # GDAL lee solo el COG pedido, sin listar la carpeta en S3
           GDAL_DISABLE_READDIR_ON_OPEN: EMPTY_DIR

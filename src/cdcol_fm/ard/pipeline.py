@@ -10,19 +10,25 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from cdcol_fm.ard.bloques import bloque as cargar_bloque
-from cdcol_fm.ard.bloques import con_historia, recortar_zona
+from cdcol_fm.ard.bloques import con_historia, recortar_a_bloques, recortar_zona
 from cdcol_fm.ard.compuesto import HISTORIA_MESES, compuesto_mensual
 from cdcol_fm.ard.escritura import carpeta_producto, escribir_mes
 from cdcol_fm.ciclo.manifiesto import ItemFuente, Manifiesto, Producto
 from cdcol_fm.config import RAIZ_CONFIG, cargar_pais, cargar_zona
-from cdcol_fm.fuentes.stac import S1_GRD_CDSE, S1_RTC, S2_L2A, buscar
+from cdcol_fm.fuentes.s1 import fuente_grd
+from cdcol_fm.fuentes.stac import S1_RTC, S2_L2A, buscar
 from cdcol_fm.ingesta.carga import cargar_s1, cargar_s2
 from cdcol_fm.linaje.hashes import sha256_archivo, sha256_bytes
+from cdcol_fm.nube import cronometro
 
 if TYPE_CHECKING:
     from cdcol_fm.ard.rtc import EscenaRTC
 
 RAIZ_REPO = RAIZ_CONFIG.parent
+
+
+class SinEscenasS2(RuntimeError):
+    """El área no tiene ninguna escena Sentinel-2 en el periodo (p. ej. un bloque en el mar)."""
 
 
 def _commit() -> str:
@@ -94,7 +100,7 @@ def construir_ard(
     items_s2 = buscar(S2_L2A, con_historia(zona, HISTORIA_MESES))
     avisar(f"S2: {len(items_s2)} escenas (con {HISTORIA_MESES} meses de historia)")
     if not items_s2:
-        raise RuntimeError(f"no hay escenas S2 para {id_zona}")
+        raise SinEscenasS2(f"no hay escenas S2 para {id_zona}")
     s2 = cargar_s2(items_s2, zona, pais, geobox)
     dem_por_s1: dict[str, list[Any]] = {}
     if fuente_s1 == "cdse":
@@ -103,8 +109,8 @@ def construir_ard(
 
         trabajo = destino / id_zona / f"_trabajo_{id_bloque or 'zona'}"
         if escenas_s1 is None:
-            items_s1 = [it for it in buscar(S1_GRD_CDSE, zona) if es_iw(it)]
-            avisar(f"S1 (CDSE GRD): {len(items_s1)} escenas")
+            items_s1 = [it for it in buscar(fuente_grd(), zona) if es_iw(it)]
+            avisar(f"S1 ({fuente_grd().nombre} GRD): {len(items_s1)} escenas")
             escenas = rtc_escenas(items_s1, zona, pais, trabajo, avisar, geobox)
         else:
             # ya corregidas para toda la zona (construir_ard_mes): solo se lee la ventana
@@ -176,26 +182,37 @@ def construir_ard_mes(
     zona_completa = cargar_zona(id_zona)
     pais = cargar_pais(zona_completa.pais)
     zona = recortar_zona(zona_completa, None, mes, mes)
+    if zona_completa.por_pedido:
+        # zona nacional: solo los bloques pedidos, y las escenas S1 solo de su entorno
+        if not ids_bloques:
+            raise ValueError(f"{id_zona} solo se calcula por pedido: indica --bloques")
+        zona = recortar_a_bloques(zona, [cargar_bloque(b, pais) for b in ids_bloques])
     ids = ids_bloques or [b.id for b in bloques_de_zona(zona_completa, pais)]
 
-    items_s1 = [it for it in buscar(S1_GRD_CDSE, zona) if es_iw(it)]
-    avisar(f"{mes}: {len(items_s1)} escenas S1 (CDSE GRD) para {len(ids)} bloques")
+    items_s1 = [it for it in buscar(fuente_grd(), zona) if es_iw(it)]
+    origen = fuente_grd().nombre
+    avisar(f"{mes}: {len(items_s1)} escenas S1 ({origen} GRD) para {len(ids)} bloques")
     trabajo = destino / id_zona / f"_trabajo_{mes}"
     escenas = rtc_escenas(items_s1, zona, pais, trabajo, avisar)
     manifiestos = {}
     try:
         for id_bloque in ids:
             avisar(f"bloque {id_bloque}")
-            manifiestos[id_bloque] = construir_ard(
-                id_zona,
-                destino,
-                avisar,
-                "cdse",
-                id_bloque=id_bloque,
-                desde=mes,
-                hasta=mes,
-                escenas_s1=escenas,
-            )
+            try:
+                with cronometro("bloques"):  # S2, compuesto y escritura (el S1 ya está corregido)
+                    manifiestos[id_bloque] = construir_ard(
+                        id_zona,
+                        destino,
+                        avisar,
+                        "cdse",
+                        id_bloque=id_bloque,
+                        desde=mes,
+                        hasta=mes,
+                        escenas_s1=escenas,
+                    )
+            except SinEscenasS2 as e:
+                # un bloque sin escenas S2 (mar, borde del país) no tumba el mes de los demás
+                avisar(f"bloque {id_bloque}: {e}; se omite")
     finally:
         shutil.rmtree(trabajo, ignore_errors=True)
     return manifiestos

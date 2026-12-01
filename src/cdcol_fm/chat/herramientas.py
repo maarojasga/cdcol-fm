@@ -16,6 +16,7 @@ from typing import Any
 
 import numpy as np
 
+from cdcol_fm.chat.area import Area
 from cdcol_fm.chat.datos import VARIABLES, Almacen, resumir, valores
 
 MAX_MESES = 24
@@ -37,17 +38,54 @@ class ErrorHerramienta(ValueError):
 Resultado = tuple[dict[str, Any], dict[str, Any] | None]  # (para el modelo, figura)
 
 
+def _pais(zona: str) -> Any:
+    from cdcol_fm.config import cargar_pais, cargar_zona
+
+    try:
+        return cargar_pais(cargar_zona(zona).pais)
+    except FileNotFoundError:
+        return cargar_pais("colombia")
+
+
+def bloques_grilla(zona: str, area: Area) -> list[str]:
+    """Bloques de la grilla nacional que el área toca, estén calculados o no."""
+    g = _pais(zona).grilla
+    return area.bloques_grilla(g.crs, g.resolucion_m * g.tesela_px)
+
+
+def bloques_del_area(almacen: Almacen, zona: str, area: Area) -> dict[str, int]:
+    """Bloques calculados que el área toca → cuántos píxeles de cada uno caen adentro."""
+    tocados = {}
+    candidatos = set(bloques_grilla(zona, area))
+    for b in [b for b in almacen.bloques(zona) if b in candidatos]:
+        meses = almacen.meses(zona, b)
+        if meses:
+            n = int(area.mascara(almacen.ruta(zona, b, meses[0], "n_validas_s2")).sum())
+            if n:
+                tocados[b] = n
+    return tocados
+
+
 def _seleccion(
-    almacen: Almacen, zona: str, meses: list[str] | None, bloques: list[str] | None
+    almacen: Almacen,
+    zona: str,
+    meses: list[str] | None,
+    bloques: list[str] | None,
+    area: Area | None = None,
 ) -> dict[str, list[str]]:
     """mes → bloques de la selección que lo tienen calculado."""
     disponibles = almacen.bloques(zona)
     if not disponibles:
         raise ErrorHerramienta(f"la zona '{zona}' no tiene datos; zonas: {almacen.zonas()}")
+    if area is not None:
+        disponibles = sorted(bloques_del_area(almacen, zona, area))
+        if not disponibles:
+            raise ErrorHerramienta(f"el área dibujada no toca bloques calculados de {zona}")
     bloques = bloques or disponibles
     faltan = sorted(set(bloques) - set(disponibles))
     if faltan:
-        raise ErrorHerramienta(f"bloques sin datos en {zona}: {faltan}")
+        donde = "dentro del área dibujada" if area is not None else f"en {zona}"
+        raise ErrorHerramienta(f"bloques sin datos {donde}: {faltan}")
     if len(bloques) > MAX_BLOQUES:
         raise ErrorHerramienta(f"{len(bloques)} bloques; el máximo por consulta es {MAX_BLOQUES}")
     por_mes: dict[str, list[str]] = {}
@@ -71,10 +109,18 @@ def _variable(nombre: str) -> None:
         raise ErrorHerramienta(f"variable '{nombre}' no existe; hay {sorted(VARIABLES)}")
 
 
-def _juntar(almacen: Almacen, zona: str, bloques: list[str], mes: str, variable: str) -> np.ndarray:
-    return np.concatenate(
-        [valores(almacen, zona, b, mes, variable).ravel() for b in bloques]
-    )
+def _juntar(
+    almacen: Almacen, zona: str, bloques: list[str], mes: str, variable: str,
+    area: Area | None = None,
+) -> np.ndarray:
+    """Los píxeles de esos bloques (solo los del área, si hay) en un solo vector."""
+    partes = []
+    for b in bloques:
+        x = valores(almacen, zona, b, mes, variable).ravel()
+        if area is not None:
+            x = x[area.mascara(almacen.ruta(zona, b, mes, "n_validas_s2")).ravel()]
+        partes.append(x)
+    return np.concatenate(partes)
 
 
 def resumen_zona(almacen: Almacen, zona: str) -> Resultado:
@@ -99,12 +145,13 @@ def estadistica(
     variable: str,
     meses: list[str] | None = None,
     bloques: list[str] | None = None,
+    area: Area | None = None,
 ) -> Resultado:
     _variable(variable)
     v = VARIABLES[variable]
     por_mes = []
-    for mes, bs in _seleccion(almacen, zona, meses, bloques).items():
-        resumen = resumir(_juntar(almacen, zona, bs, mes, variable))
+    for mes, bs in _seleccion(almacen, zona, meses, bloques, area).items():
+        resumen = resumir(_juntar(almacen, zona, bs, mes, variable, area))
         por_mes.append({"mes": mes, "bloques": len(bs), **resumen})
     salida = {"variable": variable, "descripcion": v.descripcion, "unidad": v.unidad,
               "por_mes": por_mes}
@@ -116,14 +163,18 @@ def estadistica(
 
 
 def calidad(
-    almacen: Almacen, zona: str, meses: list[str] | None = None, bloques: list[str] | None = None
+    almacen: Almacen,
+    zona: str,
+    meses: list[str] | None = None,
+    bloques: list[str] | None = None,
+    area: Area | None = None,
 ) -> Resultado:
     filas = []
-    for mes, bs in _seleccion(almacen, zona, meses, bloques).items():
-        n = _juntar(almacen, zona, bs, mes, "n_validas_s2")
-        nube = _juntar(almacen, zona, bs, mes, "prob_nube")
-        dias = _juntar(almacen, zona, bs, mes, "dias_desde_clara")
-        vv = _juntar(almacen, zona, bs, mes, "vv")
+    for mes, bs in _seleccion(almacen, zona, meses, bloques, area).items():
+        n = _juntar(almacen, zona, bs, mes, "n_validas_s2", area)
+        nube = _juntar(almacen, zona, bs, mes, "prob_nube", area)
+        dias = _juntar(almacen, zona, bs, mes, "dias_desde_clara", area)
+        vv = _juntar(almacen, zona, bs, mes, "vv", area)
         filas.append({
             "mes": mes,
             "bloques": len(bs),
@@ -154,14 +205,15 @@ def comparar(
     mes_a: str,
     mes_b: str,
     bloques: list[str] | None = None,
+    area: Area | None = None,
 ) -> Resultado:
     _variable(variable)
-    sel = _seleccion(almacen, zona, [mes_a, mes_b], bloques)
+    sel = _seleccion(almacen, zona, [mes_a, mes_b], bloques, area)
     comunes = sorted(set(sel[mes_a]) & set(sel[mes_b]))
     if not comunes:
         raise ErrorHerramienta(f"ningún bloque tiene a la vez {mes_a} y {mes_b}")
-    a = _juntar(almacen, zona, comunes, mes_a, variable)
-    b = _juntar(almacen, zona, comunes, mes_b, variable)
+    a = _juntar(almacen, zona, comunes, mes_a, variable, area)
+    b = _juntar(almacen, zona, comunes, mes_b, variable, area)
     dif = b - a
     ambos = np.isfinite(dif)
     bajo, alto = VARIABLES[variable].rango
@@ -191,22 +243,21 @@ def _transformador(crs: str) -> Any:
 def esquinas(id_bloque: str, zona: str) -> list[list[float]]:
     """[lon, lat] de las esquinas: noroeste, noreste, sureste, suroeste (orden de MapLibre)."""
     from cdcol_fm.ard.bloques import bloque as cargar_bloque
-    from cdcol_fm.config import cargar_pais, cargar_zona
 
-    try:
-        pais = cargar_pais(cargar_zona(zona).pais)
-    except FileNotFoundError:
-        pais = cargar_pais("colombia")
+    pais = _pais(zona)
     oeste, sur, este, norte = cargar_bloque(id_bloque, pais).limites
     t = _transformador(pais.grilla.crs)
     return [[round(c, 6) for c in t.transform(x, y)]
             for x, y in ((oeste, norte), (este, norte), (este, sur), (oeste, sur))]
 
 
-def _imagen(almacen: Almacen, zona: str, bloque: str, mes: str, capa: str) -> Path:
+def _imagen(
+    almacen: Almacen, zona: str, bloque: str, mes: str, capa: str, area: Area | None = None
+) -> Path:
     from cdcol_fm.ard.vista import _a_bytes, _png, _rampa
 
-    ruta = CARPETA_IMAGENES / zona / f"{bloque}_{mes}_{capa}.png"
+    sufijo = f"_{area.huella}" if area is not None else ""
+    ruta = CARPETA_IMAGENES / zona / f"{bloque}_{mes}_{capa}{sufijo}.png"
     if ruta.exists():
         return ruta
     if capa in COMPOSICIONES:
@@ -219,19 +270,38 @@ def _imagen(almacen: Almacen, zona: str, bloque: str, mes: str, capa: str) -> Pa
     with warnings.catch_warnings():
         # un PNG para el navegador no lleva georreferencia: la ubican las esquinas
         warnings.filterwarnings("ignore", message="Dataset has no geotransform")
-        _png(img, ruta)
+        if area is None:
+            _png(img, ruta)
+        else:  # transparente fuera del área
+            dentro = area.mascara(almacen.ruta(zona, bloque, mes, "n_validas_s2"), LADO_IMAGEN)
+            _png_rgba(np.concatenate([img, (dentro * 255).astype("uint8")[None]]), ruta)
     return ruta
 
 
+def _png_rgba(img: np.ndarray, ruta: Path) -> None:
+    import rasterio  # type: ignore[import-untyped]
+
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    with rasterio.open(
+        ruta, "w", driver="PNG", width=img.shape[2], height=img.shape[1], count=4, dtype="uint8"
+    ) as destino:
+        destino.write(img)
+
+
 def mapa(
-    almacen: Almacen, zona: str, capa: str, mes: str, bloques: list[str] | None = None
+    almacen: Almacen,
+    zona: str,
+    capa: str,
+    mes: str,
+    bloques: list[str] | None = None,
+    area: Area | None = None,
 ) -> Resultado:
     if capa not in COMPOSICIONES:
         _variable(capa)
-    bs = _seleccion(almacen, zona, [mes], bloques)[mes]
+    bs = _seleccion(almacen, zona, [mes], bloques, area)[mes]
     piezas = []
     for b in bs:
-        ruta = _imagen(almacen, zona, b, mes, capa)
+        ruta = _imagen(almacen, zona, b, mes, capa, area)
         piezas.append({"bloque": b, "imagen": f"{zona}/{ruta.name}", "esquinas": esquinas(b, zona)})
     if capa in COMPOSICIONES:
         leyenda = COMPOSICIONES[capa][2]
@@ -250,10 +320,11 @@ _SELECCION = {
     "zona": {"type": "string", "description": "Id de la zona, p. ej. 'macarena'"},
     "bloques": {"type": "array", "items": {"type": "string"},
                 "description": "Ids de bloque (x<col>_y<fila>). Omitir = toda la selección del "
-                               "mapa o, si no hay, todos los bloques de la zona"},
+                               "mapa (bloques o área dibujada) o, si no hay, toda la zona"},
 }
 _MESES = {"type": "array", "items": {"type": "string", "pattern": r"^\d{4}-\d{2}$"},
-          "description": "Meses AAAA-MM. Omitir = todos los calculados"}
+          "description": "Meses AAAA-MM. Omitir = el periodo elegido en la página o, si "
+                         "no hay, todos los calculados"}
 _VARIABLE = {"type": "string", "enum": sorted(VARIABLES)}
 
 HERRAMIENTAS: dict[str, tuple[Callable[..., Resultado], dict[str, Any]]] = {
@@ -302,7 +373,10 @@ def definiciones() -> list[dict[str, Any]]:
     return [{"name": nombre, **d} for nombre, (_, d) in HERRAMIENTAS.items()]
 
 
-def ejecutar(almacen: Almacen, nombre: str, entrada: dict[str, Any]) -> Resultado:
+def ejecutar(
+    almacen: Almacen, nombre: str, entrada: dict[str, Any], area: Area | None = None
+) -> Resultado:
+    """``area`` no la manda el modelo: viene del mapa y recorta todas las herramientas."""
     if nombre not in HERRAMIENTAS:
         raise ErrorHerramienta(f"herramienta desconocida: {nombre}")
     funcion, definicion = HERRAMIENTAS[nombre]
@@ -313,4 +387,6 @@ def ejecutar(almacen: Almacen, nombre: str, entrada: dict[str, Any]) -> Resultad
     faltan = [p for p in definicion["input_schema"]["required"] if p not in entrada]
     if faltan:
         raise ErrorHerramienta(f"faltan parámetros: {faltan}")
+    if area is not None and nombre != "resumen_zona":
+        return funcion(almacen, **entrada, area=area)
     return funcion(almacen, **entrada)

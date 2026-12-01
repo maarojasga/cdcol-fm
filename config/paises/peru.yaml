@@ -1,0 +1,11 @@
+id: peru
+nombre: Perú
+grilla:
+  # WGS 84 / UTM zona 18 Sur (elegida por Ale, 30-nov-2026, para un primer ejercicio). Cubre bien
+  # el centro del país (78-72° O); hacia la costa norte (81° O) o la frontera con Brasil (69° O)
+  # la deformación de escala sube a ~0,15-0,6 %. Para el país entero convendría una proyección de
+  # áreas iguales (p. ej. EPSG:6933).
+  crs: EPSG:32718
+  resolucion_m: 10
+  tesela_px: 1024   # ~10 km de lado, como en Colombia
+fuentes_etiquetas: []

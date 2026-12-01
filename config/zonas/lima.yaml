@@ -1,0 +1,10 @@
+# Primer ejercicio en Perú (Ale, 30-nov-2026): Lima Metropolitana y la costa central, con los
+# valles del Chillón, el Rímac y Lurín. Desierto costero con nubes bajas y garúa en el invierno
+# austral (jun-oct): otra nubosidad que la de La Macarena. bbox aproximado; incluye algo de mar.
+id: lima
+pais: peru
+descripcion: Lima y costa central (Perú), ejercicio
+bbox: [-77.25, -12.55, -76.70, -11.75]
+fecha_inicio: "2025-11-01"
+fecha_fin: "2026-10-31"
+productos: [ard_s1s2_mensual]

@@ -93,6 +93,18 @@ def recortar_zona(
     return Zona.model_validate({**zona.model_dump(), **cambios})
 
 
+def recortar_a_bloques(zona: Zona, bloques: list[Bloque]) -> Zona:
+    """La zona con el bbox de esos bloques juntos (para no buscar escenas en todo el país)."""
+    cajas = [b.bbox_geografico() for b in bloques]
+    if not cajas:
+        raise ValueError(f"{zona.id}: hacen falta bloques para recortar la zona")
+    oeste = max(zona.bbox[0], min(c[0] for c in cajas))
+    sur = max(zona.bbox[1], min(c[1] for c in cajas))
+    este = min(zona.bbox[2], max(c[2] for c in cajas))
+    norte = min(zona.bbox[3], max(c[3] for c in cajas))
+    return Zona.model_validate({**zona.model_dump(), "bbox": (oeste, sur, este, norte)})
+
+
 def con_historia(zona: Zona, meses: int) -> Zona:
     """La zona con ``fecha_inicio`` corrida ``meses`` hacia atrás (al día 1 de ese mes).
 

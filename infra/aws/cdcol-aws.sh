@@ -19,6 +19,8 @@
 set -euo pipefail
 
 export AWS_REGION="${AWS_REGION:-us-west-2}"  # donde están los COG de S2 de Earth Search
+# sin paginador: la tabla de `pila` se quedaba en "-- Más --" esperando una tecla
+export AWS_PAGER=""
 # Git Bash convierte los argumentos que empiezan con / en rutas de Windows; los nombres de SSM y
 # de los grupos de registros empiezan con /cdcol-fm o /aws/lambda y deben llegar tal cual
 export MSYS2_ARG_CONV_EXCL="/cdcol-fm;/aws/lambda${MSYS2_ARG_CONV_EXCL:+;$MSYS2_ARG_CONV_EXCL}"
@@ -31,12 +33,17 @@ salida() {  # valor de una salida de la pila (la principal o la que se indique)
     --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text
 }
 
-commit_actual() {
+# Lo que copia cada imagen (ver su Dockerfile). Solo un cambio sin commit ahí la marca
+DENTRO_CALCULO=(src config experimentos README.md Dockerfile pyproject.toml uv.lock)
+DENTRO_WEB=(src config web infra/aws/web.Dockerfile README.md pyproject.toml uv.lock)
+
+commit_actual() {  # commit_actual RUTAS...
   # el commit queda en el linaje de cada ítem (la imagen no trae .git); con cambios sin
-  # commit se marca, porque el código de la imagen ya no es exactamente ese commit
+  # commit en lo que copia la imagen se marca, porque su código ya no es exactamente ese commit
   local c
   c=$(git -C "$RAIZ" rev-parse HEAD)
-  git -C "$RAIZ" diff --quiet HEAD -- src config web Dockerfile infra/aws pyproject.toml uv.lock \
+  { git -C "$RAIZ" diff --quiet HEAD -- "$@" \
+      && [ -z "$(git -C "$RAIZ" ls-files --others --exclude-standard -- "$@")" ]; } \
     || c="$c-modificado"
   echo "$c"
 }
@@ -46,7 +53,7 @@ desplegar_web() {  # $1 = URI@digest de la imagen, o vacío si aún no hay
     --template-file "$RAIZ/infra/aws/web.yaml" \
     --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset \
     --parameter-overrides BucketDatos="$(salida Bucket)" ImagenWeb="$1" \
-      CuotaDiaria="${CUOTA_DIARIA:-40}"
+      ColaBatch="$(salida Cola)" CuotaDiaria="${CUOTA_DIARIA:-40}"
 }
 
 publicar_web() {
@@ -105,7 +112,7 @@ case "${1:-}" in
 
   imagen)
     uri=$(salida Imagen)
-    commit=$(commit_actual)
+    commit=$(commit_actual "${DENTRO_CALCULO[@]}")
     echo "Commit de la imagen: $commit"
     aws ecr get-login-password | docker login --username AWS --password-stdin "${uri%%/*}"
     # Fargate corre x86_64; --platform evita una imagen ARM si se construye en un Mac M
@@ -119,7 +126,7 @@ case "${1:-}" in
     else zona="${2:?uso: lanzar ZONA MES [BLOQUES]}"; mes="${3:?falta MES}"; bloques="${4:-todos}"; fi
     aws batch submit-job --job-name "ard-$zona-$mes" \
       --job-queue "$(salida Cola)" --job-definition cdcol-ard-mes \
-      --parameters "zona=$zona,mes=$mes,bloques=$bloques" \
+      --parameters "{\"zona\": \"$zona\", \"mes\": \"$mes\", \"bloques\": \"$bloques\"}" \
       --query jobId --output text
     echo "Sigue el avance con: $0 estado"
     ;;
@@ -162,7 +169,7 @@ case "${1:-}" in
     desplegar_web "$previa"
     # 2. la imagen. --provenance=false: Lambda no acepta el índice OCI que agrega buildx
     uri=$(salida Imagen "$PILA_WEB")
-    commit=$(commit_actual)
+    commit=$(commit_actual "${DENTRO_WEB[@]}")
     echo "2/3 Imagen (commit $commit)"
     aws ecr get-login-password | docker login --username AWS --password-stdin "${uri%%/*}"
     docker build --platform linux/amd64 --provenance=false --build-arg CDCOL_COMMIT="$commit" \

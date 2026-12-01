@@ -11,8 +11,24 @@ import shutil
 import tempfile
 import threading
 import time
+from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+# segundos acumulados por etapa en este proceso (descarga S1, corrección S1, bloques), para saber
+# dónde se va el tiempo antes de optimizar (ADR 0006: caché del radar)
+ETAPAS: defaultdict[str, float] = defaultdict(float)
+
+
+@contextmanager
+def cronometro(etapa: str) -> Iterator[None]:
+    inicio = time.monotonic()
+    try:
+        yield
+    finally:
+        ETAPAS[etapa] += time.monotonic() - inicio
 
 
 def partir_uri(uri: str) -> tuple[str, str]:
@@ -92,6 +108,7 @@ class Medicion:
             "productos_mb": round(peso / 2**20, 1),
             "disco_max_gb": round(self.disco_max / 2**30, 1),
             "disco_total_gb": round(total / 2**30, 1),
+            "etapas_s": {k: round(v) for k, v in sorted(ETAPAS.items())},
         }
 
     def guardar(self, ruta: Path, **extra: Any) -> dict[str, Any]:

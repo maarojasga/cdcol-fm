@@ -10,8 +10,9 @@ from cdcol_fm.config import RAIZ_CONFIG, Zona, cargar_pais, cargar_receta, lista
 def test_todas_las_zonas_son_validas() -> None:
     zonas = listar_zonas()
     assert {z.id for z in zonas} >= {"prueba", "macarena", "eje-cafetero", "meta-arroz", "choco"}
+    crs = {"colombia": "EPSG:9377", "peru": "EPSG:32718"}
     for z in zonas:
-        assert cargar_pais(z.pais).grilla.crs == "EPSG:9377"
+        assert cargar_pais(z.pais).grilla.crs == crs[z.pais]
 
 
 def test_bbox_invertido_falla() -> None:

@@ -1,0 +1,11 @@
+# Zona nacional (ADR 0006): el ARD de cualquier bloque de la grilla, calculado bajo demanda desde
+# la página. No se calcula entera: `ard-mes colombia MES --bloques ...` exige los bloques y recorta
+# la búsqueda de escenas a ellos. bbox: Colombia continental e insular aproximada.
+id: colombia
+pais: colombia
+descripcion: Colombia, por bloques pedidos desde la página
+bbox: [-79.1, -4.3, -66.8, 13.5]
+fecha_inicio: "2019-01-01"
+fecha_fin: "2030-12-31"
+productos: [ard_s1s2_mensual]
+por_pedido: true

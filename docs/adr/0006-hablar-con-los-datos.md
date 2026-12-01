@@ -25,14 +25,39 @@ pueda revisar de dónde sale cada cifra.
 |---|---|---|
 | Herramientas | `resumen_zona`, `estadistica`, `calidad`, `comparar`, `mapa` (`src/cdcol_fm/chat/herramientas.py`) | Cubren niveles, series, confiabilidad, cambios e imágenes. Pocas y con esquema cerrado: menos llamadas erradas |
 | Datos | Lectura directa de los COG, local o `s3://` (`chat/datos.py`) | Sin base de datos ni índice (ADR 0001); un COG de un bloque pesa 1-2 MB |
-| Área | Bloques enteros de la grilla nacional, elegidos con clic | Sin recortes por polígono en la v1: más simple y sin ambigüedad sobre qué píxeles entran |
+| Área | Bloques con clic, o un rectángulo o polígono dibujado (`chat/area.py`). El polígono se proyecta al CRS de cada COG y entra el píxel cuyo centro cae adentro; las cifras y las imágenes (transparentes afuera) usan solo esos píxeles | Una regla fija y simple para decir qué píxeles entran. El modelo no manda coordenadas: el área viene de la página y la aplican las herramientas |
+| Periodo | "Desde – hasta" en meses. Es el valor por defecto de `meses` en las herramientas y acota la línea de tiempo del visor | La pregunta puede pedir otros meses; el periodo solo llena lo que el modelo omite |
 | Calidad | La herramienta `calidad` y el prompt obligan a revisar la nube antes de concluir con ópticos | Es el aporte del cubo: decir cuándo el dato no es confiable |
 | Bucle | Manual, historial solo agregado al final, `fallbacks: "default"`, esfuerzo `medium` (`chat/agente.py`) | Control de cada llamada para mostrarla; caché del prompt; el modelo rechaza historiales editados |
 | Página | HTML + JS sin compilación, MapLibre 4.7.1 (`web/`) | Igual que `vista`: se sirve como archivos estáticos |
 | Local | `cdcol web --datos data` (o `s3://<bucket>/zonas`) | Probar todo antes de desplegar |
 
-**Fuera de la v1:** pedir cálculos nuevos desde la página (Batch con cuotas, siguiente versión);
-responder "cuánto bosque hay" con rigor (necesita el clasificador del E01); polígonos libres.
+**Fuera de esta versión:** responder "cuánto bosque hay" con rigor (necesita el clasificador del
+E01).
+
+## Pedir cálculos nuevos en cualquier parte del país (19-nov-2026)
+
+Ale pidió que la página no se limite a La Macarena: se dibuja un área en cualquier parte de
+Colombia y se ve lo que ya existe; lo que falta se calcula.
+
+| Pieza | Elección | Por qué |
+|---|---|---|
+| Dónde vive el ARD | Una zona nacional, `colombia` (`config/zonas/colombia.yaml`, `por_pedido: true`), con el ARD por bloque de la grilla nacional en `zonas/colombia/ard_s1s2_mensual/<bloque>/<mes>/` | Un bloque tiene la misma grilla en cualquier zona (ADR 0002), así que "¿ya existe?" es mirar esa carpeta. El ARD de La Macarena se copia ahí una vez |
+| Cálculo | El mismo `cdcol ard-mes` en Batch (ADR 0005). En una zona `por_pedido`, `ard-mes` exige `--bloques`, recorta la búsqueda y la corrección de radar al bbox de esos bloques (`recortar_a_bloques`) y omite un bloque sin escenas S2 (mar) en vez de fallar el mes | Sin el recorte, un bloque buscaría y corregiría las escenas S1 de todo el país |
+| Plan | `chat/pedidos.py`: bloques de la grilla que toca el área × meses del periodo → ya calculados, en proceso (parámetros de los trabajos activos de la cola) y faltantes, con tiempo y costo estimados | Nada se calcula dos veces; la persona ve el costo antes de pedir |
+| Envío | Un trabajo de Batch por mes con los bloques que faltan; el pedido (id, trabajos) se guarda en `pedidos/<usuario>/` (90 días). La página consulta su estado cada minuto y, al terminar, recarga los bloques | Mismo patrón que `cdcol-aws.sh lanzar` |
+| Frenos | Hasta 25 bloques (≈ 2600 km²) y 12 meses por pedido, meses desde 2019-01 hasta el último mes completo, 200 bloques × meses por persona y día (`CuotaCalculo`), y el tope de 8 vCPU de la cola | El presupuesto de AWS (ADR 0005) sigue siendo el freno final |
+| Permisos | La función puede `batch:SubmitJob` solo en esa cola y la definición `cdcol-ard-mes`, y `ListJobs` / `DescribeJobs` | Lo mínimo para lanzar y seguir |
+
+**Pendiente de decidir:** el ARD de `zonas/` expira a los 30 días (ADR 0003). Para una caché bajo
+demanda es lo esperado, pero significa recalcular (y pagar) un área que alguien vuelve a pedir
+después. Si se quiere conservar, se sube la expiración de `zonas/colombia/` o se copia a
+`permanente/`. Tampoco hay aviso por correo al terminar: la página muestra el estado.
+
+**Riesgos nuevos:** la estimación de tiempo y costo es gruesa (un solo bloque medido) y hay que
+ajustarla con las mediciones de los pedidos; un pedido en una zona muy nublada puede salir con
+muchos huecos ópticos, y eso no se sabe hasta calcularlo; la lista de bloques de la zona nacional
+(`/api/zonas`) lista S3 bloque por bloque y se vuelve lenta con cientos de bloques.
 
 ## Despliegue en AWS
 

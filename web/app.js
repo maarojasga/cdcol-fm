@@ -4,7 +4,13 @@
 "use strict";
 
 const CONFIG = window.CDCOL || {};
-const estado = { zonas: [], zona: null, seleccion: new Set(), conversacion: null, capas: [] };
+const estado = {
+  zonas: [], zona: null, seleccion: new Set(), conversacion: null, capas: [],
+  area: null, // polígono GeoJSON en lon/lat dibujado por la persona
+  dibujo: null, // { modo: "rect" | "pol", puntos: [[lon, lat], ...] } mientras se dibuja
+  meses: [], // los calculados de la zona
+  cerrada: 0, // cuándo se cerró el último dibujo (ms)
+};
 const $ = (id) => document.getElementById(id);
 
 // --- Sesión (Cognito, flujo de código con PKCE) --------------------------------------------
@@ -122,7 +128,7 @@ function geojsonBloques(zona) {
   };
 }
 
-function pintarBloques() {
+function pintarBloques(encuadrar = true) {
   const zona = estado.zona;
   const datos = geojsonBloques(zona);
   if (mapa.getSource("bloques")) {
@@ -140,16 +146,44 @@ function pintarBloques() {
       id: "bloques-borde", type: "line", source: "bloques",
       paint: { "line-color": "#1f6f5c", "line-width": 1.5 },
     });
-    mapa.on("click", "bloques-relleno", (e) => alternarBloque(e.features[0].properties.id));
+    mapa.on("click", "bloques-relleno", (e) => {
+      // el clic que cierra un dibujo también llega aquí: se ignora
+      if (!estado.dibujo && Date.now() - estado.cerrada > 400) alternarBloque(e.features[0].properties.id);
+    });
+    // el área va encima de los bloques: relleno, borde punteado y vértices mientras se dibuja
+    mapa.addSource("area", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    mapa.addLayer({
+      id: "area-relleno", type: "fill", source: "area", filter: ["==", "$type", "Polygon"],
+      paint: { "fill-color": "#c2410c", "fill-opacity": 0.08 },
+    });
+    mapa.addLayer({
+      id: "area-borde", type: "line", source: "area", filter: ["!=", "$type", "Point"],
+      paint: { "line-color": "#c2410c", "line-width": 2, "line-dasharray": [2, 1] },
+    });
+    mapa.addLayer({
+      id: "area-vertices", type: "circle", source: "area", filter: ["==", "$type", "Point"],
+      paint: { "circle-radius": 4, "circle-color": "#c2410c" },
+    });
     mapa.on("mouseenter", "bloques-relleno", () => (mapa.getCanvas().style.cursor = "pointer"));
     mapa.on("mouseleave", "bloques-relleno", () => (mapa.getCanvas().style.cursor = ""));
+  }
+  if (!encuadrar) return;
+  if (!zona.bloques.length) {
+    mapa.fitBounds([[-79.1, -4.3], [-66.8, 13.5]], { padding: 20 }); // Colombia
+    return;
   }
   const limites = new maplibregl.LngLatBounds();
   zona.bloques.forEach((b) => b.esquinas.forEach((c) => limites.extend(c)));
   mapa.fitBounds(limites, { padding: 60, maxZoom: 12 });
 }
 
+function limpiarBloques() {
+  for (const b of estado.seleccion) mapa.setFeatureState({ source: "bloques", id: b }, { elegido: false });
+  estado.seleccion.clear();
+}
+
 function alternarBloque(id) {
+  if (estado.area) borrarArea(false);
   const elegido = !estado.seleccion.has(id);
   elegido ? estado.seleccion.add(id) : estado.seleccion.delete(id);
   mapa.setFeatureState({ source: "bloques", id }, { elegido });
@@ -160,17 +194,283 @@ function alternarBloque(id) {
   if ($("capa").value) verCapa();
 }
 
-// --- Zona, mes y capa ----------------------------------------------------------------------
+// --- Área dibujada -------------------------------------------------------------------------
+
+function pintarArea(anillo, puntos = []) {
+  const features = [];
+  if (anillo && anillo.length >= 4) {
+    features.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [anillo] } });
+  } else if (anillo && anillo.length >= 2) {
+    features.push({ type: "Feature", geometry: { type: "LineString", coordinates: anillo } });
+  }
+  puntos.forEach((p) => features.push({ type: "Feature", geometry: { type: "Point", coordinates: p } }));
+  mapa.getSource("area")?.setData({ type: "FeatureCollection", features });
+}
+
+function rectangulo(a, b) {
+  const [x1, y1] = a, [x2, y2] = b;
+  return [[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]];
+}
+
+function empezarDibujo(modo) {
+  cancelarDibujo();
+  estado.dibujo = { modo, puntos: [] };
+  mapa.getCanvas().style.cursor = "crosshair";
+  mapa.doubleClickZoom.disable();
+  if (modo === "rect") mapa.dragPan.disable();
+  $(modo === "rect" ? "dibujar-rect" : "dibujar-pol").setAttribute("aria-pressed", "true");
+  $("seleccion").textContent = modo === "rect"
+    ? "Arrastra sobre el mapa para dibujar el rectángulo (Esc cancela)."
+    : "Haz clic en cada vértice; doble clic o clic en el primero cierra el polígono (Esc cancela).";
+}
+
+function cancelarDibujo() {
+  if (!estado.dibujo) return;
+  estado.dibujo = null;
+  mapa.getCanvas().style.cursor = "";
+  mapa.dragPan.enable();
+  mapa.doubleClickZoom.enable();
+  ["dibujar-rect", "dibujar-pol"].forEach((id) => $(id).setAttribute("aria-pressed", "false"));
+  pintarArea(estado.area?.coordinates[0]);
+  if (!estado.area) $("seleccion").textContent = "Dibuja un área o haz clic en los bloques para elegir dónde preguntar.";
+}
+
+async function cerrarArea(anillo) {
+  estado.cerrada = Date.now();
+  cancelarDibujo();
+  const area = { type: "Polygon", coordinates: [anillo] };
+  const datos = await resumirArea(area);
+  if (!datos) {
+    pintarArea(estado.area?.coordinates[0]);
+    return;
+  }
+  limpiarBloques();
+  estado.area = area;
+  pintarArea(anillo);
+  $("borrar-area").disabled = false;
+  mostrarResumen(datos);
+  if ($("capa").value) verCapa();
+}
+
+// Qué hay en el área y, en la zona nacional, el plan de lo que falta en el periodo
+async function resumirArea(area) {
+  const r = await api("/api/area", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ zona: estado.zona.zona, area, meses: periodo() }),
+  });
+  const datos = await r.json();
+  if (!r.ok) {
+    $("seleccion").textContent = `No se pudo usar esa área: ${datos.error}.`;
+    $("plan").hidden = true;
+    return null;
+  }
+  return datos;
+}
+
+function formatoKm2(km2) {
+  const opciones = km2 < 1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 1 };
+  return km2.toLocaleString("es-CO", opciones);
+}
+
+function mostrarResumen(datos) {
+  const km2 = formatoKm2(datos.km2);
+  if (datos.km2 < 0.01) {
+    $("seleccion").textContent = `El área quedó muy pequeña (${km2} km², menos de una cuadra). Para un rectángulo, mantén el botón presionado y arrastra; para un polígono, separa más los vértices.`;
+    $("plan").hidden = true;
+    return;
+  }
+  const n = datos.bloques_calculados.length;
+  $("seleccion").textContent = n
+    ? `Área de ${km2} km²; ${n} bloque${n > 1 ? "s" : ""} con datos. Las preguntas y el visor usan solo los píxeles de adentro.`
+    : `Área de ${km2} km²; todavía no hay datos calculados aquí.`;
+  const plan = datos.plan;
+  $("plan").hidden = !plan && !datos.plan_error;
+  if (!plan) {
+    $("plan-texto").textContent = datos.plan_error ? `No se puede pedir el cálculo: ${datos.plan_error}.` : "";
+    $("calcular").hidden = true;
+    return;
+  }
+  const partes = [`${plan.bloques.length} bloque${plan.bloques.length > 1 ? "s" : ""} × ${plan.meses.length} mes${plan.meses.length > 1 ? "es" : ""}:`,
+    `${plan.calculados} listos`];
+  if (plan.en_proceso) partes.push(`${plan.en_proceso} en proceso`);
+  partes.push(`${plan.faltan} faltan`);
+  let texto = partes.join(", ").replace(":,", ":") + ".";
+  if (plan.faltan) {
+    const e = plan.estimacion;
+    texto += ` Calcularlos tarda unas ${e.horas_reloj.toLocaleString("es-CO")} h y cuesta unos ${e.usd.toLocaleString("es-CO")} USD.`;
+  }
+  $("plan-texto").textContent = texto;
+  $("calcular").hidden = !(plan.faltan && datos.puede_calcular);
+  $("calcular").disabled = false;
+  if (plan.faltan && !datos.puede_calcular) $("plan-texto").textContent += " (Los cálculos se piden desde la página publicada en AWS.)";
+}
+
+async function refrescarPlan() {
+  if (!estado.area) return;
+  const datos = await resumirArea(estado.area);
+  if (datos) mostrarResumen(datos);
+}
+
+async function calcular() {
+  if (!estado.area) return;
+  $("calcular").disabled = true;
+  const r = await api("/api/pedidos", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ zona: estado.zona.zona, area: estado.area, meses: periodo() }),
+  });
+  const datos = await r.json();
+  if (!r.ok) {
+    $("calcular").disabled = false;
+    $("plan-texto").textContent = `No se pudo pedir: ${datos.error}.`;
+    return;
+  }
+  $("plan-texto").textContent = `Pedido enviado: ${datos.trabajos.length} trabajo${datos.trabajos.length > 1 ? "s" : ""}. Sigue su estado en "Mis pedidos"; cuando termine, los bloques aparecen en el mapa.`;
+  $("calcular").hidden = true;
+  cargarPedidos();
+}
+
+function borrarArea(refrescar = true) {
+  estado.area = null;
+  pintarArea(null);
+  $("borrar-area").disabled = true;
+  $("plan").hidden = true;
+  $("seleccion").textContent = "Sin selección: las preguntas usan toda la zona.";
+  if (refrescar && $("capa").value) verCapa();
+}
+
+// --- Mis pedidos ---------------------------------------------------------------------------
+
+let reloj = null;
+const ETIQUETA = { "en proceso": "en proceso", listo: "listo", "con fallas": "con fallas", "nada que calcular": "sin trabajos" };
+
+async function cargarPedidos() {
+  const r = await api("/api/pedidos");
+  if (!r.ok) return;
+  const pedidos = await r.json();
+  $("panel-pedidos").hidden = !pedidos.length;
+  const antes = estado.pedidosListos || new Set();
+  const listos = new Set(pedidos.filter((p) => p.estado === "listo").map((p) => p.id));
+  $("lista-pedidos").replaceChildren(...pedidos.map((p) => {
+    const li = document.createElement("li");
+    const meses = p.meses.length > 1 ? `${p.meses[0]} a ${p.meses[p.meses.length - 1]}` : p.meses[0];
+    const clase = p.estado === "listo" ? "estado-listo" : p.estado === "con fallas" ? "estado-fallas" : "";
+    li.innerHTML = `${escapar(p.creado.slice(0, 16).replace("T", " "))} · ${p.bloques.length} bloque(s), ${escapar(meses)} · <span class="${clase}">${escapar(ETIQUETA[p.estado] || p.estado || "enviado")}</span>`;
+    return li;
+  }));
+  // un pedido que acaba de terminar trae bloques nuevos: se recarga la lista de zonas
+  if ([...listos].some((id) => !antes.has(id)) && estado.pedidosListos) await recargarZonas();
+  estado.pedidosListos = listos;
+  clearTimeout(reloj);
+  if (pedidos.some((p) => p.estado === "en proceso")) reloj = setTimeout(cargarPedidos, 60_000);
+}
+
+async function recargarZonas() {
+  const r = await api("/api/zonas");
+  if (!r.ok) return;
+  estado.zonas = await r.json();
+  const actual = estado.zona?.zona;
+  estado.zona = estado.zonas.find((z) => z.zona === actual) || estado.zonas[0];
+  pintarBloques(false);
+  refrescarPlan();
+}
+
+const cerca = (a, b) => {
+  const pa = mapa.project(a), pb = mapa.project(b);
+  return Math.hypot(pa.x - pb.x, pa.y - pb.y) < 10;
+};
+
+mapa.on("mousedown", (e) => {
+  const d = estado.dibujo;
+  if (d?.modo === "rect") d.puntos = [e.lngLat.toArray()];
+});
+mapa.on("mousemove", (e) => {
+  const d = estado.dibujo;
+  if (!d || !d.puntos.length) return;
+  const aqui = e.lngLat.toArray();
+  if (d.modo === "rect") pintarArea(rectangulo(d.puntos[0], aqui));
+  else pintarArea([...d.puntos, aqui], d.puntos);
+});
+mapa.on("mouseup", (e) => {
+  const d = estado.dibujo;
+  if (d?.modo !== "rect" || !d.puntos.length) return;
+  const inicio = d.puntos[0], fin = e.lngLat.toArray();
+  if (cerca(inicio, fin)) { d.puntos = []; return; } // un clic, no un arrastre
+  cerrarArea(rectangulo(inicio, fin));
+});
+mapa.on("click", (e) => {
+  const d = estado.dibujo;
+  if (d?.modo !== "pol") return;
+  const p = e.lngLat.toArray();
+  if (d.puntos.length >= 3 && cerca(p, d.puntos[0])) return cerrarArea([...d.puntos, d.puntos[0]]);
+  if (!d.puntos.length || !cerca(p, d.puntos[d.puntos.length - 1])) d.puntos.push(p);
+  pintarArea(d.puntos, d.puntos);
+});
+mapa.on("dblclick", (e) => {
+  const d = estado.dibujo;
+  if (d?.modo !== "pol" || d.puntos.length < 3) return;
+  e.preventDefault();
+  cerrarArea([...d.puntos, d.puntos[0]]);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") cancelarDibujo();
+});
+
+// --- Zona, periodo, mes y capa -------------------------------------------------------------
 
 function elegirZona(id) {
   estado.zona = estado.zonas.find((z) => z.zona === id);
-  for (const b of estado.seleccion) mapa.setFeatureState({ source: "bloques", id: b }, { elegido: false });
-  estado.seleccion.clear();
-  const meses = [...new Set(estado.zona.bloques.flatMap((b) => b.meses))].sort();
-  $("mes").replaceChildren(...meses.map((m) => new Option(m, m)));
-  $("seleccion").textContent = "Haz clic en los bloques para elegir dónde preguntar.";
+  cancelarDibujo();
+  limpiarBloques();
+  estado.area = null;
+  pintarArea(null);
+  $("borrar-area").disabled = true;
+  $("plan").hidden = true;
+  const calculados = [...new Set(estado.zona.bloques.flatMap((b) => b.meses))].sort();
+  // en la zona nacional se puede elegir cualquier mes, esté calculado o no
+  estado.meses = estado.zona.meses_posibles || calculados;
+  const opciones = () => estado.meses.map((m) => new Option(m, m));
+  $("desde").replaceChildren(...opciones());
+  $("hasta").replaceChildren(...opciones());
+  const rango = calculados.length ? calculados : estado.meses.slice(-12);
+  $("desde").value = rango[0];
+  $("hasta").value = rango[rango.length - 1];
+  ajustarPeriodo();
+  $("seleccion").textContent = "Dibuja un área o haz clic en los bloques para elegir dónde preguntar.";
   pintarBloques();
   quitarCapas();
+}
+
+// El visor solo recorre los meses del periodo
+function ajustarPeriodo(cambio) {
+  if ($("desde").value > $("hasta").value) {
+    if (cambio === "hasta") $("desde").value = $("hasta").value;
+    else $("hasta").value = $("desde").value;
+  }
+  const actual = $("mes").value;
+  const enPeriodo = estado.meses.filter((m) => m >= $("desde").value && m <= $("hasta").value);
+  $("mes").replaceChildren(...enPeriodo.map((m) => new Option(m, m)));
+  $("mes").value = enPeriodo.includes(actual) ? actual : enPeriodo[0];
+  marcarFlechas();
+}
+
+function marcarFlechas() {
+  const i = $("mes").selectedIndex, n = $("mes").options.length;
+  $("mes-ant").disabled = i <= 0;
+  $("mes-sig").disabled = i >= n - 1;
+}
+
+function moverMes(paso) {
+  const i = $("mes").selectedIndex + paso;
+  if (i < 0 || i >= $("mes").options.length) return;
+  $("mes").selectedIndex = i;
+  marcarFlechas();
+  if ($("capa").value) verCapa();
+}
+
+function periodo() {
+  return { desde: $("desde").value, hasta: $("hasta").value };
 }
 
 function quitarCapas() {
@@ -192,16 +492,22 @@ function mostrarFiguraMapa(figura) {
   });
   $("leyenda").textContent = `${figura.mes} · ${figura.leyenda}`;
   $("leyenda").hidden = false;
-  $("mes").value = figura.mes;
+  if ([...$("mes").options].some((o) => o.value === figura.mes)) $("mes").value = figura.mes;
+  marcarFlechas();
   $("capa").value = [...$("capa").options].some((o) => o.value === figura.capa) ? figura.capa : "";
 }
 
 async function verCapa() {
   const capa = $("capa").value;
   if (!capa) return quitarCapas();
-  const q = new URLSearchParams({ zona: estado.zona.zona, capa, mes: $("mes").value });
-  if (estado.seleccion.size) q.set("bloques", [...estado.seleccion].join(","));
-  const r = await api(`/api/mapa?${q}`);
+  const r = await api("/api/mapa", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      zona: estado.zona.zona, capa, mes: $("mes").value,
+      bloques: [...estado.seleccion], area: estado.area,
+    }),
+  });
   const datos = await r.json();
   if (!r.ok) return agregarError(datos.error);
   mostrarFiguraMapa(datos);
@@ -302,6 +608,8 @@ async function preguntar(texto) {
         conversacion: estado.conversacion,
         zona: estado.zona?.zona,
         bloques: [...estado.seleccion],
+        area: estado.area,
+        meses: periodo(),
         pregunta: texto,
       }),
     });
@@ -338,7 +646,18 @@ $("sugerencias").addEventListener("click", (e) => {
   if (e.target.tagName === "BUTTON") preguntar(e.target.textContent);
 });
 $("zona").addEventListener("change", (e) => elegirZona(e.target.value));
-$("mes").addEventListener("change", () => $("capa").value && verCapa());
+$("mes").addEventListener("change", () => {
+  marcarFlechas();
+  if ($("capa").value) verCapa();
+});
+$("mes-ant").addEventListener("click", () => moverMes(-1));
+$("mes-sig").addEventListener("click", () => moverMes(1));
+$("desde").addEventListener("change", () => { ajustarPeriodo("desde"); refrescarPlan(); if ($("capa").value) verCapa(); });
+$("hasta").addEventListener("change", () => { ajustarPeriodo("hasta"); refrescarPlan(); if ($("capa").value) verCapa(); });
+$("calcular").addEventListener("click", calcular);
+$("dibujar-rect").addEventListener("click", () => empezarDibujo("rect"));
+$("dibujar-pol").addEventListener("click", () => empezarDibujo("pol"));
+$("borrar-area").addEventListener("click", () => borrarArea());
 $("capa").addEventListener("change", verCapa);
 
 mapa.on("load", async () => {
@@ -350,6 +669,8 @@ mapa.on("load", async () => {
   if (!r.ok) return agregarError((await r.json()).error);
   estado.zonas = await r.json();
   if (!estado.zonas.length) return agregarError("no hay zonas con datos");
-  $("zona").replaceChildren(...estado.zonas.map((z) => new Option(z.zona, z.zona)));
+  const nombre = (z) => (z.por_pedido ? `${z.zona} (todo el país)` : z.zona);
+  $("zona").replaceChildren(...estado.zonas.map((z) => new Option(nombre(z), z.zona)));
   elegirZona(estado.zonas[0].zona);
+  cargarPedidos();
 });

@@ -36,6 +36,32 @@ main { flex: 1; display: flex; min-height: 0; }
 #controles label { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 #controles select { font: inherit; max-width: 160px; }
 #seleccion { margin: 4px 0 0; font-size: 12px; color: var(--suave); }
+#controles fieldset {
+  margin: 0; padding: 4px 8px 6px; border: 1px solid var(--borde); border-radius: 6px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+#controles legend { font-size: 12px; color: var(--suave); padding: 0 4px; }
+.botones { display: flex; gap: 4px; flex-wrap: wrap; }
+.botones button, .linea-tiempo button {
+  font: inherit; font-size: 12px; padding: 2px 8px; cursor: pointer; border-radius: 5px;
+  border: 1px solid var(--borde); background: var(--fondo); color: var(--texto);
+}
+.botones button[aria-pressed="true"] { border-color: var(--acento); background: var(--acento-suave); }
+.botones button:disabled, .linea-tiempo button:disabled { opacity: 0.45; cursor: default; }
+.linea-tiempo { display: inline-flex; gap: 4px; align-items: center; }
+#plan { font-size: 12px; border-top: 1px solid var(--borde); padding-top: 6px; }
+#plan p { margin: 0 0 6px; }
+#calcular {
+  font: inherit; font-size: 13px; padding: 4px 10px; border: 0; border-radius: 6px;
+  cursor: pointer; background: var(--acento); color: #fff; width: 100%;
+}
+#calcular:disabled { opacity: 0.5; cursor: progress; }
+#panel-pedidos { right: 12px; bottom: 28px; max-width: 300px; max-height: 40%; overflow-y: auto; font-size: 12px; }
+#lista-pedidos { margin: 6px 0 0; padding-left: 16px; }
+#lista-pedidos li { margin-bottom: 4px; }
+.estado-listo { color: var(--acento); }
+.estado-fallas { color: var(--error); }
+.linea-tiempo select { max-width: 100px; }
 #leyenda { bottom: 28px; left: 12px; max-width: 340px; font-size: 12px; }
 #lado-chat {
   width: min(440px, 42vw); display: flex; flex-direction: column;

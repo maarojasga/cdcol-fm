@@ -18,6 +18,7 @@ import xarray as xr
 from cdcol_fm.config import Pais, Zona
 from cdcol_fm.fuentes.stac import DEM_GLO30, buscar
 from cdcol_fm.ingesta.carga import grilla_destino
+from cdcol_fm.nube import cronometro
 
 # Aplanamiento gamma: el estándar para RTC (Small 2011); "nearest" es mucho más rápido.
 RADIOMETRIA = "gamma_bilinear"
@@ -160,7 +161,8 @@ def rtc_escenas(
     import rasterio  # type: ignore[import-untyped]
     from rasterio.windows import Window  # type: ignore[import-untyped]
 
-    from cdcol_fm.fuentes.cdse import descargar_safe, es_iw
+    from cdcol_fm.fuentes.cdse import es_iw
+    from cdcol_fm.fuentes.s1 import descargar_safe
 
     geobox = geobox if geobox is not None else geobox_zona(zona, pais)
     salida = []
@@ -174,7 +176,8 @@ def rtc_escenas(
             alto, ancho = recorte.shape
             # antes de corregir: si el proceso muere (p. ej. sin memoria), el log dice en qué escena
             avisar(f"RTC inicio {item.id} {ancho}x{alto} px en {len(ventanas)} ventanas")
-            safe = descargar_safe(item, trabajo / "safe")
+            with cronometro("s1_descarga"):
+                safe = descargar_safe(item, trabajo / "safe")
             rutas = {}
             teselas_dem: dict[str, Any] = {}
             for pol in ("VV", "VH"):
@@ -194,7 +197,7 @@ def rtc_escenas(
                     "compress": "deflate",
                     "BIGTIFF": "IF_SAFER",
                 }
-                with rasterio.open(ruta, "w", **perfil) as destino:
+                with rasterio.open(ruta, "w", **perfil) as destino, cronometro("s1_correccion"):
                     for f, c, sub in ventanas:
                         dem, usadas = preparar_dem(zona, pais, trabajo / "dem.tif", sub)
                         teselas_dem.update((t.id, t) for t in usadas)
