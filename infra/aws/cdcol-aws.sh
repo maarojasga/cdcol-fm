@@ -91,7 +91,10 @@ case "${1:-}" in
       --template-file "$RAIZ/infra/aws/plantilla.yaml" \
       --capabilities CAPABILITY_IAM \
       --parameter-overrides CorreoAlertas="$correo" PresupuestoUSD="${3:-25}" \
-        VpcId="$vpc" Subredes="$subredes"
+        VpcId="$vpc" Subredes="$subredes" \
+        DiasGlacier="${DIAS_GLACIER:-30}" DiasExpiracion="${DIAS_EXPIRACION:-0}" \
+        MaxVcpus="${MAX_VCPUS:-48}"
+    # (deploy reusa el valor anterior de lo que no se pasa: por eso van siempre explícitos)
     aws cloudformation describe-stacks --stack-name "$PILA" \
       --query 'Stacks[0].Outputs' --output table
     echo "Revisa $correo: AWS pide confirmar la suscripción a las alertas."
