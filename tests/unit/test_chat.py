@@ -284,8 +284,8 @@ def test_estado_s3_guarda_la_conversacion_y_publica_imagenes(almacen: Almacen) -
     assert [estado.contar_pregunta("a@b.co") for _ in range(3)] == [1, 2, 3]
     _, figura = ejecutar(almacen, "mapa", {"zona": "macarena", "capa": "ndvi", "mes": "2024-01"})
     url = estado.url_imagen(figura["piezas"][0]["imagen"])
-    assert url == "https://firmada/imagenes/macarena/x479_y182_2024-01_ndvi.png"
-    assert ("cubo", "imagenes/macarena/x479_y182_2024-01_ndvi.png") in s3.objetos
+    assert url == "https://firmada/imagenes/macarena/x479_y182_2024-01_ndvi_512.png"
+    assert ("cubo", "imagenes/macarena/x479_y182_2024-01_ndvi_512.png") in s3.objetos
 
 
 def test_servidor_exige_sesion_y_respeta_la_cuota(almacen: Almacen) -> None:
@@ -562,3 +562,31 @@ def test_con_los_dos_productos_gana_el_de_mas_meses(tmp_path: Any) -> None:
     shutil.rmtree(zona / "ard_s2_mensual")
     shutil.copytree(zona / "ard_s1s2_mensual", zona / "ard_s2_mensual")
     assert Almacen(tmp_path / "datos").producto("macarena") == "ard_s1s2_mensual"
+
+
+def test_zonas_grandes_se_leen_a_menor_resolucion() -> None:
+    from cdcol_fm.chat.herramientas import MAX_BLOQUES, lado_imagen, lado_lectura
+
+    assert MAX_BLOQUES >= 68  # Lima completa cabe en una consulta
+    assert lado_lectura(15) is None and lado_lectura(68) == 256
+    assert lado_imagen(2) == 512 and lado_imagen(40) == 256 and lado_imagen(68) == 128
+
+
+def test_la_imagen_en_pantalla_llega_al_chat_con_solo_ese_mes(almacen: Almacen) -> None:
+    cliente = _cliente_ndvi()
+    conv = Conversacion()
+    sel = Seleccion("macarena", desde="2024-02", hasta="2024-02", visor=("ndvi", "2024-02"))
+    r = responder(conv, "¿Qué estoy viendo?", almacen, sel, cliente)
+    contexto = conv.mensajes[0]["content"]
+    assert "en pantalla la capa 'ndvi'" in contexto and "del mes 2024-02" in contexto
+    assert "Índice de vegetación" in contexto  # qué es la capa
+    assert r.pasos[0]["entrada"]["meses"] == ["2024-02"]  # solo el mes en pantalla
+
+
+def test_visor_invalido_se_rechaza() -> None:
+    from cdcol_fm.chat.servidor import _seleccion
+
+    assert _seleccion({"zona": "macarena", "visor": {"capa": "ndvi", "mes": "2024-02"}}).visor == (
+        "ndvi", "2024-02")
+    with pytest.raises(ValueError):
+        _seleccion({"zona": "macarena", "visor": {"capa": "ndvi", "mes": "febrero"}})

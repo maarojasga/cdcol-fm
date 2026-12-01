@@ -35,6 +35,11 @@ main { flex: 1; display: flex; min-height: 0; }
 #controles { top: 12px; left: 12px; display: flex; flex-direction: column; gap: 6px; max-width: 260px; }
 #controles label { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 #controles select { font: inherit; max-width: 160px; }
+#explicar {
+  font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--acento); background: var(--acento-suave); color: var(--texto);
+}
+#explicar:disabled { opacity: 0.45; cursor: default; }
 #seleccion { margin: 4px 0 0; font-size: 12px; color: var(--suave); }
 #controles fieldset {
   margin: 0; padding: 4px 8px 6px; border: 1px solid var(--borde); border-radius: 6px;

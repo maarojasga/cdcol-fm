@@ -438,6 +438,12 @@ function elegirZona(id) {
   $("hasta").value = rango[rango.length - 1];
   ajustarPeriodo();
   $("seleccion").textContent = "Dibuja un área o haz clic en los bloques para elegir dónde preguntar.";
+  // una zona solo óptica (ard_s2_mensual) no tiene capas de radar
+  for (const o of $("capa").options) {
+    if (o.value === "vv" || o.value === "vh") o.disabled = estado.zona.radar === false;
+  }
+  if ($("capa").selectedOptions[0]?.disabled) $("capa").value = "";
+  $("explicar").disabled = !$("capa").value;
   pintarBloques();
   quitarCapas();
 }
@@ -495,6 +501,7 @@ function mostrarFiguraMapa(figura) {
   if ([...$("mes").options].some((o) => o.value === figura.mes)) $("mes").value = figura.mes;
   marcarFlechas();
   $("capa").value = [...$("capa").options].some((o) => o.value === figura.capa) ? figura.capa : "";
+  $("explicar").disabled = !$("capa").value;
 }
 
 async function verCapa() {
@@ -595,7 +602,20 @@ function agregarRespuesta(r) {
   }
 }
 
-async function preguntar(texto) {
+// Lo que muestra el visor: la capa y el mes en pantalla (o null si no hay capa)
+function visor() {
+  return $("capa").value ? { capa: $("capa").value, mes: $("mes").value } : null;
+}
+
+// Explicación de la imagen en pantalla: solo con el mes que se ve
+function explicarImagen() {
+  const v = visor();
+  if (!v) return;
+  const nombre = $("capa").selectedOptions[0].textContent;
+  preguntar(`¿Qué estoy viendo? ${nombre}, ${v.mes}.`, { soloMes: true });
+}
+
+async function preguntar(texto, opciones = {}) {
   document.querySelector(".bienvenida")?.remove();
   agregar("usuario", escapar(texto));
   const espera = agregar("esperando", "Consultando los datos…");
@@ -609,7 +629,8 @@ async function preguntar(texto) {
         zona: estado.zona?.zona,
         bloques: [...estado.seleccion],
         area: estado.area,
-        meses: periodo(),
+        meses: opciones.soloMes ? { desde: $("mes").value, hasta: $("mes").value } : periodo(),
+        visor: visor(),
         pregunta: texto,
       }),
     });
@@ -658,7 +679,13 @@ $("calcular").addEventListener("click", calcular);
 $("dibujar-rect").addEventListener("click", () => empezarDibujo("rect"));
 $("dibujar-pol").addEventListener("click", () => empezarDibujo("pol"));
 $("borrar-area").addEventListener("click", () => borrarArea());
-$("capa").addEventListener("change", verCapa);
+$("capa").addEventListener("change", async () => {
+  $("explicar").disabled = !$("capa").value;
+  await verCapa();
+  // al elegir una capa, el chat explica qué es y qué muestra ese mes
+  if ($("capa").value && !$("enviar").disabled) explicarImagen();
+});
+$("explicar").addEventListener("click", explicarImagen);
 
 mapa.on("load", async () => {
   if (CONFIG.cognito) {

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import tempfile
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
@@ -20,8 +21,21 @@ from cdcol_fm.chat.area import Area
 from cdcol_fm.chat.datos import BANDAS_RADAR, VARIABLES, Almacen, resumir, valores
 
 MAX_MESES = 24
-MAX_BLOQUES = 30
+MAX_BLOQUES = 150
+HILOS_LECTURA = 16  # bloques leídos a la vez desde S3
 LADO_IMAGEN = 512  # px por bloque en las imágenes del mapa (el COG tiene 1024)
+
+
+def lado_lectura(n_bloques: int) -> int | None:
+    """Resolución de lectura para las cifras: completa (10 m) hasta 16 bloques; con más, las
+    vistas reducidas del COG (256 px = 40 m), para que una zona como Lima (68 bloques) responda
+    en segundos. Medianas y porcentajes casi no cambian; se dice en la salida."""
+    return None if n_bloques <= 16 else 256
+
+
+def lado_imagen(n_bloques: int) -> int:
+    """px por bloque en el mapa: con muchos bloques, imágenes más chicas (menos peso)."""
+    return LADO_IMAGEN if n_bloques <= 16 else 256 if n_bloques <= 64 else 128
 CARPETA_IMAGENES = Path(tempfile.gettempdir()) / "cdcol-chat"
 
 # composiciones de color, además de las variables (que se pintan con una rampa)
@@ -118,13 +132,17 @@ def _juntar(
     area: Area | None = None,
 ) -> np.ndarray:
     """Los píxeles de esos bloques (solo los del área, si hay) en un solo vector."""
-    partes = []
-    for b in bloques:
-        x = valores(almacen, zona, b, mes, variable).ravel()
+    lado = lado_lectura(len(bloques))
+
+    def uno(b: str) -> np.ndarray:
+        x = valores(almacen, zona, b, mes, variable, lado).ravel()
         if area is not None:
-            x = x[area.mascara(almacen.ruta(zona, b, mes, "n_validas_s2")).ravel()]
-        partes.append(x)
-    return np.concatenate(partes)
+            x = x[area.mascara(almacen.ruta(zona, b, mes, "n_validas_s2"), lado).ravel()]
+        return x
+
+    # leer es esperar a la red (S3): los bloques se leen a la vez, en el mismo orden
+    with ThreadPoolExecutor(max_workers=HILOS_LECTURA) as pool:
+        return np.concatenate(list(pool.map(uno, bloques)))
 
 
 def resumen_zona(almacen: Almacen, zona: str) -> Resultado:
@@ -157,7 +175,8 @@ def estadistica(
     por_mes = []
     for mes, bs in _seleccion(almacen, zona, meses, bloques, area).items():
         resumen = resumir(_juntar(almacen, zona, bs, mes, variable, area))
-        por_mes.append({"mes": mes, "bloques": len(bs), **resumen})
+        por_mes.append({"mes": mes, "bloques": len(bs), **resumen,
+                        "resolucion_m": _resolucion(len(bs))})
     salida = {"variable": variable, "descripcion": v.descripcion, "unidad": v.unidad,
               "por_mes": por_mes}
     figura = None
@@ -190,6 +209,7 @@ def calidad(
             "dias_desde_clara_p50": resumir(dias)["p50"],
             "radar_con_dato_pct": round(100 * float(np.mean(np.isfinite(vv))), 1)
             if vv is not None else None,  # None: zona solo óptica
+            "resolucion_m": _resolucion(len(bs)),
         })
     figura = None
     if len(filas) >= 2:
@@ -199,6 +219,11 @@ def calidad(
     return {"por_mes": filas, "nota": "Sin vista limpia: el píxel no tuvo ninguna observación "
             "óptica sin nube en el mes; ahí el óptico es relleno o no hay dato. El radar ve a "
             "través de las nubes."}, figura
+
+
+def _resolucion(n_bloques: int) -> int:
+    lado = lado_lectura(n_bloques)
+    return 10 if lado is None else 10 * 1024 // lado
 
 
 def _pct(condicion: np.ndarray) -> float:
@@ -259,28 +284,29 @@ def esquinas(id_bloque: str, zona: str) -> list[list[float]]:
 
 
 def _imagen(
-    almacen: Almacen, zona: str, bloque: str, mes: str, capa: str, area: Area | None = None
+    almacen: Almacen, zona: str, bloque: str, mes: str, capa: str, area: Area | None = None,
+    lado: int = LADO_IMAGEN,
 ) -> Path:
     from cdcol_fm.ard.vista import _a_bytes, _png, _rampa
 
     sufijo = f"_{area.huella}" if area is not None else ""
-    ruta = CARPETA_IMAGENES / zona / f"{bloque}_{mes}_{capa}{sufijo}.png"
+    ruta = CARPETA_IMAGENES / zona / f"{bloque}_{mes}_{capa}_{lado}{sufijo}.png"
     if ruta.exists():
         return ruta
     if capa in COMPOSICIONES:
         bandas, rango, _ = COMPOSICIONES[capa]
-        leidas = [valores(almacen, zona, bloque, mes, b.lower(), LADO_IMAGEN) * 10_000
+        leidas = [valores(almacen, zona, bloque, mes, b.lower(), lado) * 10_000
                   for b in bandas]
         img = np.stack([_a_bytes(x, rango) for x in leidas])
     else:
-        img = _rampa(valores(almacen, zona, bloque, mes, capa, LADO_IMAGEN), VARIABLES[capa].rango)
+        img = _rampa(valores(almacen, zona, bloque, mes, capa, lado), VARIABLES[capa].rango)
     with warnings.catch_warnings():
         # un PNG para el navegador no lleva georreferencia: la ubican las esquinas
         warnings.filterwarnings("ignore", message="Dataset has no geotransform")
         if area is None:
             _png(img, ruta)
         else:  # transparente fuera del área
-            dentro = area.mascara(almacen.ruta(zona, bloque, mes, "n_validas_s2"), LADO_IMAGEN)
+            dentro = area.mascara(almacen.ruta(zona, bloque, mes, "n_validas_s2"), lado)
             _png_rgba(np.concatenate([img, (dentro * 255).astype("uint8")[None]]), ruta)
     return ruta
 
@@ -306,9 +332,11 @@ def mapa(
     if capa not in COMPOSICIONES:
         _variable(capa, almacen, zona)
     bs = _seleccion(almacen, zona, [mes], bloques, area)[mes]
+    lado = lado_imagen(len(bs))
     piezas = []
-    for b in bs:
-        ruta = _imagen(almacen, zona, b, mes, capa, area)
+    with ThreadPoolExecutor(max_workers=HILOS_LECTURA) as pool:
+        rutas = list(pool.map(lambda b: _imagen(almacen, zona, b, mes, capa, area, lado), bs))
+    for b, ruta in zip(bs, rutas, strict=True):
         piezas.append({"bloque": b, "imagen": f"{zona}/{ruta.name}", "esquinas": esquinas(b, zona)})
     if capa in COMPOSICIONES:
         leyenda = COMPOSICIONES[capa][2]
@@ -373,6 +401,17 @@ HERRAMIENTAS: dict[str, tuple[Callable[..., Resultado], dict[str, Any]]] = {
             "required": ["zona", "capa", "mes"], "additionalProperties": False},
     }),
 }
+
+
+def descripcion_capa(capa: str) -> str:
+    """Qué es una capa del visor y cómo leer sus colores (para el chat y la leyenda)."""
+    if capa in COMPOSICIONES:
+        return COMPOSICIONES[capa][2]
+    if capa in VARIABLES:
+        v = VARIABLES[capa]
+        unidad = f" {v.unidad}" if v.unidad else ""
+        return f"{v.descripcion}; morado = {v.rango[0]:g}, amarillo = {v.rango[1]:g}{unidad}"
+    return capa
 
 
 def definiciones() -> list[dict[str, Any]]:

@@ -86,7 +86,7 @@ def zonas(almacen: Almacen) -> list[dict[str, Any]]:
     La zona nacional va siempre primero, aunque esté vacía: es donde se piden cálculos nuevos.
     """
     salida = [
-        {"zona": z, "por_pedido": z == ZONA_NACIONAL, "bloques": [
+        {"zona": z, "por_pedido": z == ZONA_NACIONAL, "radar": almacen.tiene_radar(z), "bloques": [
             {"id": b, "meses": almacen.meses(z, b), "esquinas": esquinas(b, z)}
             for b in almacen.bloques(z)
         ]}
@@ -115,7 +115,14 @@ def _seleccion(pedido: dict[str, Any]) -> Seleccion:
             raise ValueError(f"mes inválido: {m} (se espera AAAA-MM)")
     if desde and hasta and desde > hasta:
         raise ValueError("el periodo termina antes de empezar")
+    visor = pedido.get("visor") or None
+    if visor is not None:
+        capa, mes_visor = str(visor.get("capa", "")), str(visor.get("mes", ""))
+        if not capa or not _MES.match(mes_visor):
+            raise ValueError("visor inválido: se espera capa y mes AAAA-MM")
+        visor = (capa, mes_visor)
     return Seleccion(
+        visor=visor,
         zona=pedido.get("zona") or None,
         bloques=pedido.get("bloques") or None,
         area=Area.desde_geojson(pedido.get("area")),

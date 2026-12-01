@@ -18,6 +18,7 @@ from cdcol_fm.chat.herramientas import (
     ErrorHerramienta,
     bloques_del_area,
     definiciones,
+    descripcion_capa,
     ejecutar,
 )
 
@@ -29,9 +30,9 @@ Eres el asistente del cubo de datos cdcol-fm (Universidad de los Andes). Respond
 imágenes satelitales ya procesadas de zonas de Colombia y Perú, en español, para investigadores.
 
 Los datos son el producto ard_s1s2_mensual: un compuesto por mes en bloques de 10,24 km de la \
-grilla de cada país (Colombia: EPSG:9377; Perú: EPSG:32718; píxeles de 10 m). Cada mes trae Sentinel-2 (mediana de las \
-observaciones sin nube, 10 bandas) y Sentinel-1 (radar VV y VH en dB, corregido por relieve), \
-más capas de calidad: observaciones ópticas limpias, porcentaje de nube, días desde la última \
+grilla de cada país (Colombia: EPSG:9377; Perú: EPSG:32718; píxeles de 10 m). Cada mes trae \
+Sentinel-2 (mediana de las observaciones sin nube, 10 bandas) y Sentinel-1 (radar VV y VH en \
+dB, corregido por relieve), más capas de calidad: observaciones ópticas limpias, porcentaje de nube, días desde la última \
 vista clara, dispersión óptica y adquisiciones de radar.
 
 Cómo responder:
@@ -47,6 +48,10 @@ más cercano que sí se puede medir, aclarando que es una aproximación.
 - Si la selección trae un área dibujada, las herramientas ya la aplican: las cifras son solo de \
 los píxeles dentro del área (dilo así, no "del bloque"). Si trae un periodo, úsalo salvo que la \
 pregunta pida otros meses.
+- Si te piden explicar la imagen en pantalla, usa solo ese mes: primero di en una o dos frases \
+qué representa esa capa y cómo leer sus colores; después qué muestra en la selección ese mes, \
+con cifras de las herramientas (incluida la calidad: nube y vistas limpias de ese mes) y qué \
+zonas o patrones destacan. No vuelvas a pintar la capa: ya está en el mapa.
 - Respuestas breves: párrafos cortos y viñetas, sin tablas ni títulos.
 """
 
@@ -79,6 +84,8 @@ class Seleccion:
     area: Area | None = None
     desde: str | None = None
     hasta: str | None = None
+    # lo que está en pantalla en el visor: (capa, mes)
+    visor: tuple[str, str] | None = None
 
     def meses(self, almacen: Almacen) -> list[str] | None:
         """Meses calculados de la zona dentro del periodo; ``None`` si no hay periodo."""
@@ -105,6 +112,9 @@ def _contexto(sel: Seleccion, almacen: Almacen, pregunta: str) -> str:
     partes = [f"zona {sel.zona}", donde]
     if sel.desde or sel.hasta:
         partes.append(f"periodo {sel.desde or 'inicio'} a {sel.hasta or 'fin'}")
+    if sel.visor:
+        capa, mes = sel.visor
+        partes.append(f"en pantalla la capa '{capa}' ({descripcion_capa(capa)}) del mes {mes}")
     return f"[Selección en el mapa: {', '.join(partes)}]\n\n{pregunta}"
 
 
