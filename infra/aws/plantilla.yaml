@@ -184,7 +184,8 @@ Resources:
       Type: container
       PlatformCapabilities: [FARGATE]
       Timeout:
-        AttemptDurationSeconds: 21600  # 6 h; un mes de La Macarena tardó ~2,5 h en Actions
+        # 12 h: un mes de La Macarena (15 bloques) tardó ~2,5 h; Lima (68 bloques) se acerca a 6 h
+        AttemptDurationSeconds: 43200
       # Fargate Spot puede quitarle la máquina a la tarea: eso se reintenta hasta 5 veces. Un
       # error del código (la tarea termina con código distinto de 0) no se reintenta
       RetryStrategy:
