@@ -201,6 +201,7 @@ Resources:
         zona: macarena
         mes: "2024-01"
         bloques: todos  # o "x479_y182,x480_y182"
+        radar: con  # "sin": solo óptico (ard_s2_mensual), ver cdcol-aws.sh lanzar-optico
       ContainerProperties:
         Image: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/cdcol-fm:latest
         Command:
@@ -211,6 +212,8 @@ Resources:
           - /datos
           - --bloques
           - Ref::bloques
+          - --radar
+          - Ref::radar
           - --subir
           - !Sub s3://${Bucket}/zonas
         ResourceRequirements:

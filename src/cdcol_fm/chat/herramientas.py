@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from cdcol_fm.chat.area import Area
-from cdcol_fm.chat.datos import VARIABLES, Almacen, resumir, valores
+from cdcol_fm.chat.datos import BANDAS_RADAR, VARIABLES, Almacen, resumir, valores
 
 MAX_MESES = 24
 MAX_BLOQUES = 30
@@ -104,9 +104,13 @@ def _seleccion(
     return dict(sorted(por_mes.items()))
 
 
-def _variable(nombre: str) -> None:
+def _variable(nombre: str, almacen: Almacen | None = None, zona: str | None = None) -> None:
     if nombre not in VARIABLES:
         raise ErrorHerramienta(f"variable '{nombre}' no existe; hay {sorted(VARIABLES)}")
+    usa_radar = bool(set(VARIABLES[nombre].bandas) & set(BANDAS_RADAR))
+    if almacen is not None and zona and usa_radar and not almacen.tiene_radar(zona):
+        raise ErrorHerramienta(f"la zona '{zona}' es solo óptica (sin radar): '{nombre}' no "
+                               "está disponible")
 
 
 def _juntar(
@@ -134,6 +138,7 @@ def resumen_zona(almacen: Almacen, zona: str) -> Resultado:
         "bloques": len(bloques),
         "lado_bloque_km": 10.24,
         "meses_calculados": todos,
+        "radar": almacen.tiene_radar(zona),  # False: producto solo óptico (ard_s2_mensual)
         "bloques_por_mes": {m: sum(m in ms for ms in meses.values()) for m in todos},
         "variables": {v.nombre: f"{v.descripcion} [{v.unidad}]" for v in VARIABLES.values()},
     }, None
@@ -147,7 +152,7 @@ def estadistica(
     bloques: list[str] | None = None,
     area: Area | None = None,
 ) -> Resultado:
-    _variable(variable)
+    _variable(variable, almacen, zona)
     v = VARIABLES[variable]
     por_mes = []
     for mes, bs in _seleccion(almacen, zona, meses, bloques, area).items():
@@ -174,7 +179,8 @@ def calidad(
         n = _juntar(almacen, zona, bs, mes, "n_validas_s2", area)
         nube = _juntar(almacen, zona, bs, mes, "prob_nube", area)
         dias = _juntar(almacen, zona, bs, mes, "dias_desde_clara", area)
-        vv = _juntar(almacen, zona, bs, mes, "vv", area)
+        radar = almacen.tiene_radar(zona)
+        vv = _juntar(almacen, zona, bs, mes, "vv", area) if radar else None
         filas.append({
             "mes": mes,
             "bloques": len(bs),
@@ -182,7 +188,8 @@ def calidad(
             "observaciones_limpias_p50": resumir(n)["p50"],
             "nube_media_pct": resumir(nube)["media"],
             "dias_desde_clara_p50": resumir(dias)["p50"],
-            "radar_con_dato_pct": round(100 * float(np.mean(np.isfinite(vv))), 1),
+            "radar_con_dato_pct": round(100 * float(np.mean(np.isfinite(vv))), 1)
+            if vv is not None else None,  # None: zona solo óptica
         })
     figura = None
     if len(filas) >= 2:
@@ -207,7 +214,7 @@ def comparar(
     bloques: list[str] | None = None,
     area: Area | None = None,
 ) -> Resultado:
-    _variable(variable)
+    _variable(variable, almacen, zona)
     sel = _seleccion(almacen, zona, [mes_a, mes_b], bloques, area)
     comunes = sorted(set(sel[mes_a]) & set(sel[mes_b]))
     if not comunes:
@@ -297,7 +304,7 @@ def mapa(
     area: Area | None = None,
 ) -> Resultado:
     if capa not in COMPOSICIONES:
-        _variable(capa)
+        _variable(capa, almacen, zona)
     bs = _seleccion(almacen, zona, [mes], bloques, area)[mes]
     piezas = []
     for b in bs:

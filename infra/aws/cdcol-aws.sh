@@ -6,7 +6,9 @@
 #   infra/aws/cdcol-aws.sh llaves                # sube las llaves de CDSE de .env a SSM
 #   infra/aws/cdcol-aws.sh imagen                # construye y sube la imagen Docker a ECR
 #   infra/aws/cdcol-aws.sh probar                # 1 bloque × 1 mes, para medir disco y costo
-#   infra/aws/cdcol-aws.sh lanzar ZONA MES [BLOQUES]
+#   infra/aws/cdcol-aws.sh lanzar ZONA MES [BLOQUES] [con|sin]   # sin = solo óptico
+#   infra/aws/cdcol-aws.sh avance ZONA           # bloques listos por mes y producto (en S3)
+#   infra/aws/cdcol-aws.sh lanzar-optico ZONA MES [POR_TRABAJO]  # solo S2, en varios trabajos
 #   infra/aws/cdcol-aws.sh estado                # últimos trabajos
 #   infra/aws/cdcol-aws.sh medicion ZONA MES     # tiempo, memoria y disco de esa corrida
 #   infra/aws/cdcol-aws.sh registros             # registros de los trabajos, en vivo
@@ -126,12 +128,34 @@ case "${1:-}" in
 
   lanzar|probar)
     if [ "$1" = probar ]; then zona=macarena; mes=2024-01; bloques=x479_y182
-    else zona="${2:?uso: lanzar ZONA MES [BLOQUES]}"; mes="${3:?falta MES}"; bloques="${4:-todos}"; fi
+    else zona="${2:?uso: lanzar ZONA MES [BLOQUES] [con|sin]}"; mes="${3:?falta MES}"
+      bloques="${4:-todos}"; fi
+    radar="${5:-con}"  # sin = solo óptico (ard_s2_mensual)
     aws batch submit-job --job-name "ard-$zona-$mes" \
       --job-queue "$(salida Cola)" --job-definition cdcol-ard-mes \
-      --parameters "{\"zona\": \"$zona\", \"mes\": \"$mes\", \"bloques\": \"$bloques\"}" \
+      --parameters "{\"zona\": \"$zona\", \"mes\": \"$mes\", \"bloques\": \"$bloques\", \"radar\": \"$radar\"}" \
       --query jobId --output text
     echo "Sigue el avance con: $0 estado"
+    ;;
+
+  lanzar-optico)
+    # sin radar no hay nada compartido entre bloques: el mes se reparte en trabajos de
+    # POR_TRABAJO bloques que corren a la vez (producto ard_s2_mensual)
+    zona="${2:?uso: lanzar-optico ZONA MES [POR_TRABAJO]}"; mes="${3:?falta MES}"
+    por="${4:-12}"
+    # los bloques de la zona (cdcol bloques --json) en grupos de POR_TRABAJO, uno por línea
+    grupos=$(PYTHONPATH="$RAIZ/src" python -m cdcol_fm bloques "$zona" --json \
+      | python -c "import json, sys; ids = json.load(sys.stdin); n = int(sys.argv[1]);
+[print(','.join(ids[i:i + n])) for i in range(0, len(ids), n)]" "$por" | tr -d '\r')
+    i=0
+    for bloques in $grupos; do
+      i=$((i + 1))
+      aws batch submit-job --job-name "s2-$zona-$mes-g$i" \
+        --job-queue "$(salida Cola)" --job-definition cdcol-ard-mes \
+        --parameters "{\"zona\": \"$zona\", \"mes\": \"$mes\", \"bloques\": \"$bloques\", \"radar\": \"sin\"}" \
+        --query jobId --output text
+    done
+    echo "$i trabajos de $mes. Sigue el avance con: $0 estado"
     ;;
 
   estado)
@@ -144,6 +168,13 @@ case "${1:-}" in
 
   registros)
     aws logs tail /cdcol-fm/batch --follow
+    ;;
+
+  avance)
+    zona="${2:?uso: avance ZONA}"
+    echo "bloques listos  mes      producto"
+    aws s3 ls "s3://$(salida Bucket)/zonas/$zona/" --recursive \
+      | awk -F/ '/item\.json$/ {print $5 "  " $3}' | sort -k2 | uniq -c
     ;;
 
   medicion)
@@ -204,5 +235,5 @@ case "${1:-}" in
     ;;
 
   *)
-    sed -n '2,18p' "$0"; exit 1 ;;
+    sed -n '2,20p' "$0"; exit 1 ;;
 esac

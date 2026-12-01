@@ -22,6 +22,10 @@ def _cargar(
 ) -> xr.Dataset:
     import odc.stac
 
+    # Los COG se leen por https de buckets públicos: no hace falta firmar. Sin esto, rasterio
+    # pide credenciales al rol del contenedor en cada archivo que abre, desde muchos hilos, y en
+    # Batch con 12 trabajos a la vez el servicio de credenciales respondió 429 (1-dic-2026)
+    odc.stac.configure_rio(cloud_defaults=True, aws={"aws_unsigned": True})
     return odc.stac.load(
         items,
         bands=list(bandas),

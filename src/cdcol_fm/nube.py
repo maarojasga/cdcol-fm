@@ -79,6 +79,7 @@ class Medicion:
 
     def __init__(self, carpeta: Path, cada_s: float = 15.0) -> None:
         self.carpeta = carpeta
+        carpeta.mkdir(parents=True, exist_ok=True)  # el hilo mide su disco desde el principio
         self.inicio = time.monotonic()
         self.disco_max = 0
         self._parar = threading.Event()

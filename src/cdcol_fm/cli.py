@@ -82,8 +82,11 @@ def ard_mes(
         str | None,
         typer.Option(help="Al terminar, sube <salida>/<zona> a esta URI s3:// (ADR 0005)"),
     ] = None,
+    radar: Annotated[
+        str, typer.Option(help="'con' (ard_s1s2_mensual) o 'sin' (solo óptico: ard_s2_mensual)")
+    ] = "con",
 ) -> None:
-    """Un mes de la zona por bloques, corrigiendo cada escena S1 de CDSE una sola vez."""
+    """Un mes de la zona por bloques, corrigiendo cada escena S1 una sola vez."""
     from cdcol_fm.ard.pipeline import construir_ard_mes
     from cdcol_fm.nube import Medicion, partir_uri, subir_carpeta
 
@@ -93,11 +96,19 @@ def ard_mes(
     ids = [b.strip() for b in bloques.split(",") if b.strip()] if bloques else None
     if ids == ["todos"]:
         ids = None
+    if radar not in ("con", "sin"):
+        raise typer.BadParameter(f"--radar {radar}: se espera 'con' o 'sin'")
+    con_radar = radar == "con"
+    # sin radar, un mes se reparte en varios trabajos: cada uno nombra sus archivos aparte
+    sufijo = "" if con_radar else "_s2" + (f"_{ids[0]}" if ids else "")
     medicion = Medicion(salida)
-    for id_bloque, manifiesto in construir_ard_mes(zona, salida, mes, ids, typer.echo).items():
-        manifiesto.guardar(salida / zona / f"manifiesto_{id_bloque}_{mes}.json")
+    hechos = construir_ard_mes(zona, salida, mes, ids, typer.echo, radar=con_radar)
+    for id_bloque, manifiesto in hechos.items():
+        fin = "" if con_radar else "_s2"
+        manifiesto.guardar(salida / zona / f"manifiesto_{id_bloque}_{mes}{fin}.json")
     datos = medicion.guardar(
-        salida / zona / "mediciones" / f"{mes}.json", zona=zona, mes=mes, bloques=ids or "todos"
+        salida / zona / "mediciones" / f"{mes}{sufijo}.json",
+        zona=zona, mes=mes, bloques=ids or "todos", radar=radar,
     )
     typer.echo(f"{mes}: listo {datos}")
     if subir:
@@ -217,7 +228,8 @@ def web(
         typer.echo(f"Aviso: todavía no hay zonas con ARD en {datos}", err=True)
     servidor = servidor_de_entorno(almacen, puerto)
     url = f"http://127.0.0.1:{puerto}"
-    typer.echo(f"{url}  ({', '.join(zonas_con_datos) or 'sin zonas'} en {datos}); Ctrl+C para salir")
+    lista = ", ".join(zonas_con_datos) or "sin zonas"
+    typer.echo(f"{url}  ({lista} en {datos}); Ctrl+C para salir")
     if abrir:
         webbrowser.open(url)
     try:

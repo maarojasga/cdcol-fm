@@ -27,6 +27,7 @@ meta es que, si nadie pide nada, el gasto sea casi cero (ADR 0003).
 | Imagen | La misma `Dockerfile`, en ECR | Sin un segundo camino de código |
 | Salida | `cdcol ard-mes ... --subir s3://<bucket>/zonas` | El comando sube la zona y deja `mediciones/<mes>.json` con tiempo, memoria y pico de disco (deuda 9, insumo de H3) |
 | Almacenamiento | Bucket privado; `zonas/` pasa a Glacier Instant Retrieval a los 30 días y no se borra sola (se borra a mano; `DiasExpiracion` lo cambia); `permanente/` no expira | Cambio del 20-nov-2026 (antes expiraba a los 30 días): guardar un bloque-mes un año (~0,007 USD en Estándar, menos en Glacier) cuesta menos que recalcularlo una vez (~0,01-0,08 USD). Glacier IR se lee igual, sin espera, con un cargo por lectura. Lo que respalda una publicación se copia a `permanente/` (deuda 2) |
+| Solo óptico (1-dic-2026) | `ard-mes --radar sin` → producto `ard_s2_mensual` (sin VV, VH ni `n_adq_s1`); `cdcol-aws.sh lanzar-optico ZONA MES` reparte el mes en trabajos de 12 bloques que corren a la vez | Sin radar no hay nada compartido entre bloques. Más rápido y barato, pero no comparable con el E01 y con huecos donde hay nube; va en otro producto para no confundirlo con el ARD completo |
 | Llaves de CDSE | SSM Parameter Store (`/cdcol-fm/*`, SecureString) | Gratis y no quedan en la imagen ni en la plantilla |
 | Red | VPC por defecto, IP pública, sin NAT | Un NAT Gateway cuesta ~32 USD/mes encendido; con IP pública solo se paga mientras corre la tarea |
 

@@ -517,3 +517,48 @@ def _rectangulo_bloques(col0: int, col1: int, fila: int) -> dict[str, Any]:
     anillo = [list(t.transform(x, y)) for x, y in [(x0, y0), (x1, y0), (x1, y1), (x0, y1),
                                                    (x0, y0)]]
     return {"type": "Polygon", "coordinates": [anillo]}
+
+
+def test_zona_solo_optica(tmp_path: Any) -> None:
+    """Una zona con ard_s2_mensual (sin radar): se lee igual, y el radar se niega con claridad."""
+    import shutil
+
+    from cdcol_fm.chat.datos import BANDAS_RADAR
+
+    _escribir(tmp_path / "datos")
+    origen = tmp_path / "datos" / "macarena" / "ard_s1s2_mensual"
+    destino = tmp_path / "datos" / "lima" / "ard_s2_mensual"
+    shutil.copytree(origen, destino)
+    for tif in destino.rglob("*.tif"):
+        if tif.stem in BANDAS_RADAR:
+            tif.unlink()
+    almacen = Almacen(tmp_path / "datos")
+    assert almacen.producto("lima") == "ard_s2_mensual" and not almacen.tiene_radar("lima")
+    assert almacen.tiene_radar("macarena")
+    assert sorted(almacen.zonas()) == ["lima", "macarena"]
+    resumen, _ = ejecutar(almacen, "resumen_zona", {"zona": "lima"})
+    assert resumen["radar"] is False and resumen["meses_calculados"] == MESES
+    ndvi, _ = ejecutar(almacen, "estadistica", {"zona": "lima", "variable": "ndvi"})
+    assert ndvi["por_mes"][0]["p50"] == pytest.approx(0.5)
+    cal, _ = ejecutar(almacen, "calidad", {"zona": "lima"})
+    assert cal["por_mes"][0]["radar_con_dato_pct"] is None
+    with pytest.raises(ErrorHerramienta, match="solo óptica"):
+        ejecutar(almacen, "estadistica", {"zona": "lima", "variable": "vv"})
+    with pytest.raises(ErrorHerramienta, match="solo óptica"):
+        ejecutar(almacen, "mapa", {"zona": "lima", "capa": "vh", "mes": "2024-01"})
+
+
+def test_con_los_dos_productos_gana_el_de_mas_meses(tmp_path: Any) -> None:
+    import shutil
+
+    _escribir(tmp_path / "datos")
+    zona = tmp_path / "datos" / "macarena"
+    # el óptico tiene los dos meses; el completo, solo enero
+    shutil.copytree(zona / "ard_s1s2_mensual", zona / "ard_s2_mensual")
+    for b in BLOQUES:
+        shutil.rmtree(zona / "ard_s1s2_mensual" / b / "2024-02")
+    assert Almacen(tmp_path / "datos").producto("macarena") == "ard_s2_mensual"
+    # con los mismos meses en los dos, gana el completo
+    shutil.rmtree(zona / "ard_s2_mensual")
+    shutil.copytree(zona / "ard_s1s2_mensual", zona / "ard_s2_mensual")
+    assert Almacen(tmp_path / "datos").producto("macarena") == "ard_s1s2_mensual"

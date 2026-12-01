@@ -14,14 +14,19 @@ from cdcol_fm import __version__
 from cdcol_fm.linaje.hashes import sha256_archivo
 
 PRODUCTO = "ard_s1s2_mensual"
+# solo Sentinel-2 (sin radar): más rápido y barato; no es comparable con el E01 (ADR 0006)
+PRODUCTO_S2 = "ard_s2_mensual"
+BANDAS_RADAR = ("VV", "VH", "n_adq_s1")
 NODATA = {"uint8": 255, "uint16": 0, "float32": np.nan}
 # n_validas_s2 y n_adq_s1 usan 255 como sin dato; 0 es un conteo válido
 NODATA_BANDA = {"dias_desde_clara": 65535}
 
 
-def carpeta_producto(destino: Path, zona: str, bloque: str | None = None) -> Path:
+def carpeta_producto(
+    destino: Path, zona: str, bloque: str | None = None, producto: str = PRODUCTO
+) -> Path:
     """``<destino>/<zona>/<producto>[/<bloque>]``; dentro, una carpeta por mes."""
-    base = destino / zona / PRODUCTO
+    base = destino / zona / producto
     return base / bloque if bloque else base
 
 
@@ -32,12 +37,13 @@ def escribir_mes(
     ids_fuente: list[str],
     commit: str,
     bloque: str | None = None,
+    producto: str = PRODUCTO,
 ) -> dict[str, Any]:
     """Escribe un mes del ARD y devuelve su ítem STAC (dict)."""
     import rioxarray  # noqa: F401  registra el accesor .rio
 
     fecha = str(np.datetime_as_string(mes["time"].values, unit="M"))
-    carpeta = carpeta_producto(destino, zona, bloque) / fecha
+    carpeta = carpeta_producto(destino, zona, bloque, producto) / fecha
     carpeta.mkdir(parents=True, exist_ok=True)
     assets: dict[str, Any] = {}
     for nombre in mes.data_vars:
@@ -60,13 +66,13 @@ def escribir_mes(
     item = {
         "type": "Feature",
         "stac_version": "1.0.0",
-        "id": "_".join(p for p in (PRODUCTO, zona, bloque, fecha) if p),
+        "id": "_".join(p for p in (producto, zona, bloque, fecha) if p),
         "bbox": [oeste, sur, este, norte],
         "geometry": {"type": "Polygon", "coordinates": [anillo]},
         "properties": {
             "datetime": f"{fecha}-01T00:00:00Z",
             "proj:code": str(mes.rio.crs),
-            "cdcol:producto": PRODUCTO,
+            "cdcol:producto": producto,
             "cdcol:zona": zona,
             "cdcol:bloque": bloque,
             "processing:software": {"cdcol-fm": __version__},

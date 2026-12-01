@@ -15,6 +15,8 @@ from pathlib import Path
 import numpy as np
 
 PRODUCTO = "ard_s1s2_mensual"
+PRODUCTO_S2 = "ard_s2_mensual"  # solo óptico (`ard-mes --radar sin`): sin VV, VH ni n_adq_s1
+BANDAS_RADAR = ("VV", "VH", "n_adq_s1")
 _MES = re.compile(r"^\d{4}-\d{2}$")
 _BLOQUE = re.compile(r"^x(-?\d+)_y(-?\d+)$")
 
@@ -25,6 +27,34 @@ class Almacen:
     def __init__(self, raiz: str | Path) -> None:
         self.raiz = str(raiz).replace("\\", "/").rstrip("/")
         self.s3 = self.raiz.startswith("s3://")
+        self._productos: dict[str, str] = {}
+
+    def producto(self, zona: str) -> str:
+        """El producto que se muestra de la zona: el ARD completo o el solo óptico.
+
+        Si están los dos (p. ej. Lima: un mes con radar y el resto sin), gana el que tiene más
+        meses en su primer bloque; a igualdad, el completo.
+        """
+        if zona not in self._productos:
+            hay = set(self._listar(zona))
+            elegido = PRODUCTO
+            if PRODUCTO_S2 in hay and PRODUCTO not in hay:
+                elegido = PRODUCTO_S2
+            elif PRODUCTO_S2 in hay:
+                def n_meses(producto: str) -> int:
+                    bloques = [b for b in self._listar(f"{zona}/{producto}") if _BLOQUE.match(b)]
+                    if not bloques:
+                        return 0
+                    meses = self._listar(f"{zona}/{producto}/{bloques[0]}")
+                    return sum(1 for m in meses if _MES.match(m))
+
+                if n_meses(PRODUCTO_S2) > n_meses(PRODUCTO):
+                    elegido = PRODUCTO_S2
+            self._productos[zona] = elegido
+        return self._productos[zona]
+
+    def tiene_radar(self, zona: str) -> bool:
+        return self.producto(zona) == PRODUCTO
 
     def _listar(self, prefijo: str) -> list[str]:
         """Nombres de las subcarpetas inmediatas de ``<raiz>/<prefijo>``."""
@@ -48,13 +78,14 @@ class Almacen:
         return [z for z in self._listar("") if self.bloques(z)]
 
     def bloques(self, zona: str) -> list[str]:
-        return [b for b in self._listar(f"{zona}/{PRODUCTO}") if _BLOQUE.match(b)]
+        return [b for b in self._listar(f"{zona}/{self.producto(zona)}") if _BLOQUE.match(b)]
 
     def meses(self, zona: str, bloque: str) -> list[str]:
-        return [m for m in self._listar(f"{zona}/{PRODUCTO}/{bloque}") if _MES.match(m)]
+        carpeta = f"{zona}/{self.producto(zona)}/{bloque}"
+        return [m for m in self._listar(carpeta) if _MES.match(m)]
 
     def ruta(self, zona: str, bloque: str, mes: str, banda: str) -> str:
-        return f"{self.raiz}/{zona}/{PRODUCTO}/{bloque}/{mes}/{banda}.tif"
+        return f"{self.raiz}/{zona}/{self.producto(zona)}/{bloque}/{mes}/{banda}.tif"
 
 
 @lru_cache(maxsize=96)

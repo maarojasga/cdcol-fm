@@ -12,7 +12,13 @@ from typing import TYPE_CHECKING, Any
 from cdcol_fm.ard.bloques import bloque as cargar_bloque
 from cdcol_fm.ard.bloques import con_historia, recortar_a_bloques, recortar_zona
 from cdcol_fm.ard.compuesto import HISTORIA_MESES, compuesto_mensual
-from cdcol_fm.ard.escritura import carpeta_producto, escribir_mes
+from cdcol_fm.ard.escritura import (
+    BANDAS_RADAR,
+    PRODUCTO,
+    PRODUCTO_S2,
+    carpeta_producto,
+    escribir_mes,
+)
 from cdcol_fm.ciclo.manifiesto import ItemFuente, Manifiesto, Producto
 from cdcol_fm.config import RAIZ_CONFIG, cargar_pais, cargar_zona
 from cdcol_fm.fuentes.s1 import fuente_grd
@@ -85,7 +91,8 @@ def construir_ard(
     hasta: str | None = None,
     escenas_s1: list[EscenaRTC] | None = None,
 ) -> Manifiesto:
-    """``fuente_s1``: ``pc`` (RTC de Planetary Computer) o ``cdse`` (GRD + RTC propio).
+    """``fuente_s1``: ``pc`` (RTC de Planetary Computer), ``cdse`` (GRD + RTC propio) o
+    ``ninguna`` (solo Sentinel-2: producto ``ard_s2_mensual``, sin capas de radar).
 
     Con ``id_bloque`` se calcula solo ese bloque de la grilla nacional; con ``desde`` y
     ``hasta`` (``AAAA-MM``), solo esos meses. Así una zona grande se parte en trabajos chicos.
@@ -127,6 +134,8 @@ def construir_ard(
             items_s1 = []
         if escenas_s1 is None:
             shutil.rmtree(trabajo, ignore_errors=True)
+    elif fuente_s1 == "ninguna":
+        items_s1, s1 = [], None
     elif fuente_s1 == "pc":
         items_s1 = buscar(S1_RTC, zona)
         avisar(f"S1 (PC RTC): {len(items_s1)} escenas")
@@ -135,6 +144,9 @@ def construir_ard(
         raise ValueError(f"fuente_s1 desconocida: {fuente_s1}")
     # los meses de historia solo alimentan dias_desde_clara; no se escriben
     ard = compuesto_mensual(s2, s1).sel(time=slice(f"{zona.fecha_inicio[:7]}-01", None)).compute()
+    producto = PRODUCTO_S2 if fuente_s1 == "ninguna" else PRODUCTO
+    if fuente_s1 == "ninguna":
+        ard = ard.drop_vars(list(BANDAS_RADAR))  # vacías: no se escriben
 
     commit = _commit()
     productos = []
@@ -142,8 +154,8 @@ def construir_ard(
         mes = ard.isel(time=i)
         clave = str(mes["time"].values)[:7]
         ids = _linaje_mes(clave, items_s2, items_s1, dem_por_s1)
-        item = escribir_mes(mes, destino, id_zona, ids, commit, id_bloque)
-        ruta_item = carpeta_producto(destino, id_zona, id_bloque) / clave / "item.json"
+        item = escribir_mes(mes, destino, id_zona, ids, commit, id_bloque, producto)
+        ruta_item = carpeta_producto(destino, id_zona, id_bloque, producto) / clave / "item.json"
         productos.append(
             Producto(nombre=item["id"], version="v0", sha256=sha256_archivo(ruta_item))
         )
@@ -169,11 +181,13 @@ def construir_ard_mes(
     mes: str,
     ids_bloques: list[str] | None = None,
     avisar: Callable[[str], None] = print,
+    radar: bool = True,
 ) -> dict[str, Manifiesto]:
-    """Un mes de toda la zona (o de algunos bloques), con S1 de CDSE.
+    """Un mes de toda la zona (o de algunos bloques), con S1 GRD corregido por relieve.
 
     Cada escena S1 se baja y se corrige una sola vez para toda la zona; luego cada bloque
-    lee su ventana. Así una escena no se descarga una vez por bloque.
+    lee su ventana. Así una escena no se descarga una vez por bloque. Con ``radar=False`` no
+    se toca S1 y sale el producto ``ard_s2_mensual``.
     """
     from cdcol_fm.ard.bloques import bloques_de_zona
     from cdcol_fm.ard.rtc import rtc_escenas
@@ -188,12 +202,18 @@ def construir_ard_mes(
             raise ValueError(f"{id_zona} solo se calcula por pedido: indica --bloques")
         zona = recortar_a_bloques(zona, [cargar_bloque(b, pais) for b in ids_bloques])
     ids = ids_bloques or [b.id for b in bloques_de_zona(zona_completa, pais)]
+    for b in ids:  # un id mal escrito falla aquí, no después de una hora de radar
+        cargar_bloque(b, pais)
 
-    items_s1 = [it for it in buscar(fuente_grd(), zona) if es_iw(it)]
-    origen = fuente_grd().nombre
-    avisar(f"{mes}: {len(items_s1)} escenas S1 ({origen} GRD) para {len(ids)} bloques")
     trabajo = destino / id_zona / f"_trabajo_{mes}"
-    escenas = rtc_escenas(items_s1, zona, pais, trabajo, avisar)
+    if radar:
+        items_s1 = [it for it in buscar(fuente_grd(), zona) if es_iw(it)]
+        origen = fuente_grd().nombre
+        avisar(f"{mes}: {len(items_s1)} escenas S1 ({origen} GRD) para {len(ids)} bloques")
+        escenas = rtc_escenas(items_s1, zona, pais, trabajo, avisar)
+    else:
+        avisar(f"{mes}: solo Sentinel-2 (sin radar) para {len(ids)} bloques")
+        escenas = []
     manifiestos = {}
     try:
         for id_bloque in ids:
@@ -204,7 +224,7 @@ def construir_ard_mes(
                         id_zona,
                         destino,
                         avisar,
-                        "cdse",
+                        "cdse" if radar else "ninguna",
                         id_bloque=id_bloque,
                         desde=mes,
                         hasta=mes,
