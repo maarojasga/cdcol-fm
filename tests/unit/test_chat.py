@@ -284,8 +284,8 @@ def test_estado_s3_guarda_la_conversacion_y_publica_imagenes(almacen: Almacen) -
     assert [estado.contar_pregunta("a@b.co") for _ in range(3)] == [1, 2, 3]
     _, figura = ejecutar(almacen, "mapa", {"zona": "macarena", "capa": "ndvi", "mes": "2024-01"})
     url = estado.url_imagen(figura["piezas"][0]["imagen"])
-    assert url == "https://firmada/imagenes/macarena/x479_y182_2024-01_ndvi_512.png"
-    assert ("cubo", "imagenes/macarena/x479_y182_2024-01_ndvi_512.png") in s3.objetos
+    assert url == "https://firmada/imagenes/macarena/x479_y182_2024-01_ndvi_1024.png"
+    assert ("cubo", "imagenes/macarena/x479_y182_2024-01_ndvi_1024.png") in s3.objetos
 
 
 def test_servidor_exige_sesion_y_respeta_la_cuota(almacen: Almacen) -> None:
@@ -569,7 +569,8 @@ def test_zonas_grandes_se_leen_a_menor_resolucion() -> None:
 
     assert MAX_BLOQUES >= 68  # Lima completa cabe en una consulta
     assert lado_lectura(15) is None and lado_lectura(68) == 256
-    assert lado_imagen(2) == 512 and lado_imagen(40) == 256 and lado_imagen(68) == 128
+    assert lado_imagen(2) == 1024 and lado_imagen(10) == 512  # pocos bloques: 10 m
+    assert lado_imagen(40) == 256 and lado_imagen(68) == 128
 
 
 def test_la_imagen_en_pantalla_llega_al_chat_con_solo_ese_mes(almacen: Almacen) -> None:

@@ -34,8 +34,14 @@ def lado_lectura(n_bloques: int) -> int | None:
 
 
 def lado_imagen(n_bloques: int) -> int:
-    """px por bloque en el mapa: con muchos bloques, imágenes más chicas (menos peso)."""
+    """px por bloque en el mapa. Con pocos bloques (un clic o un área chica), la resolución
+    completa: 1024 px = 10 m, el detalle nativo de Sentinel-2. Con muchos, imágenes más chicas
+    para que la página cargue: 20, 40 u 80 m."""
+    if n_bloques <= 4:
+        return 1024
     return LADO_IMAGEN if n_bloques <= 16 else 256 if n_bloques <= 64 else 128
+
+
 CARPETA_IMAGENES = Path(tempfile.gettempdir()) / "cdcol-chat"
 
 # composiciones de color, además de las variables (que se pintan con una rampa)
@@ -347,7 +353,8 @@ def mapa(
     return (
         {"capa": capa, "mes": mes, "bloques_pintados": len(piezas), "leyenda": leyenda,
          "nota": "La imagen ya se muestra sobre el mapa de la página."},
-        {"tipo": "mapa", "capa": capa, "mes": mes, "leyenda": leyenda, "piezas": piezas},
+        {"tipo": "mapa", "capa": capa, "mes": mes, "leyenda": leyenda, "piezas": piezas,
+         "resolucion_m": 10 * 1024 // lado},
     )
 
 

@@ -496,7 +496,10 @@ function mostrarFiguraMapa(figura) {
     mapa.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": 0.9 } }, "bloques-relleno");
     estado.capas.push(id);
   });
-  $("leyenda").textContent = `${figura.mes} · ${figura.leyenda}`;
+  const detalle = figura.resolucion_m
+    ? ` · ${figura.resolucion_m} m por píxel${figura.resolucion_m > 10 ? " (elige 4 bloques o menos, o dibuja un área chica, para ver 10 m)" : ""}`
+    : "";
+  $("leyenda").textContent = `${figura.mes} · ${figura.leyenda}${detalle}`;
   $("leyenda").hidden = false;
   if ([...$("mes").options].some((o) => o.value === figura.mes)) $("mes").value = figura.mes;
   marcarFlechas();
