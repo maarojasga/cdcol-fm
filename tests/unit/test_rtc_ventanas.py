@@ -110,3 +110,31 @@ def test_correr_aparte_usa_un_proceso_nuevo_por_tarea(tmp_path: Path) -> None:
     finally:
         pool.shutdown()
     assert (tmp_path / "b.txt").read_text() == (tmp_path / "c.txt").read_text() == "hola"
+
+
+def test_la_salida_de_sarsen_se_pega_con_el_norte_arriba(tmp_path: Path) -> None:
+    """sarsen escribe con la fila 0 al sur: hay que voltearla antes de pegarla (14-dic-2026)."""
+    import rasterio
+
+    from cdcol_fm.ard.rtc import leer_alineado
+
+    oeste, norte, n = 4904960.0, 1873920.0, 8
+    ventana = GeoBox((n, n), Affine(10, 0, oeste, 0, -10, norte), CRS)
+    filas_norte_a_sur = np.arange(n, dtype="float32")[:, None].repeat(n, 1)  # fila 0 = norte
+
+    def escribir(ruta: Path, datos: np.ndarray, transform: Affine) -> None:
+        with rasterio.open(ruta, "w", driver="GTiff", width=n, height=n, count=1,
+                           dtype="float32", crs=CRS, transform=transform) as d:
+            d.write(datos, 1)
+
+    # como sarsen: fila 0 al sur, paso vertical positivo, mismo terreno
+    escribir(tmp_path / "sur.tif", filas_norte_a_sur[::-1],
+             Affine(10, 0, oeste, 0, 10, norte - 10 * n))
+    np.testing.assert_array_equal(leer_alineado(tmp_path / "sur.tif", ventana), filas_norte_a_sur)
+    # ya con el norte arriba: se deja igual
+    escribir(tmp_path / "norte.tif", filas_norte_a_sur, Affine(10, 0, oeste, 0, -10, norte))
+    np.testing.assert_array_equal(leer_alineado(tmp_path / "norte.tif", ventana), filas_norte_a_sur)
+    # corrida un píxel: no calza con la ventana, falla en vez de pegar mal
+    escribir(tmp_path / "corrida.tif", filas_norte_a_sur, Affine(10, 0, oeste + 10, 0, -10, norte))
+    with pytest.raises(ValueError, match="no calza"):
+        leer_alineado(tmp_path / "corrida.tif", ventana)

@@ -178,6 +178,8 @@ def test_de_disco_a_veredicto(tmp_path: Any) -> None:
             "referencia": exp.referencia.model_copy(
                 update={"ruta": ruta_ref, "radio_homogeneo": 1}
             ),
+            # el config real ya trae cortes fijados (14-dic-2026); aquí se parte sin ellos
+            "estratos": exp.estratos.model_copy(update={"cortes": None}),
         }
     )
     with pytest.raises(ValueError, match="cdcol estratos"):

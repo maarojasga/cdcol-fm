@@ -68,6 +68,34 @@ def rtc_escena(safe: Path, polarizacion: str, dem: Path, salida: Path) -> xr.Dat
     )
 
 
+def leer_alineado(ruta: Path, geobox: Any) -> Any:
+    """La salida de sarsen como matriz con la fila 0 al norte, igual que ``geobox``.
+
+    sarsen escribe en la grilla del DEM pero con la fila 0 al sur (paso vertical positivo).
+    Hasta el 14-dic-2026 se pegaba tal cual y cada ventana quedaba volteada de norte a sur: los
+    niveles cuadraban, la ubicación no (ver el README del E01, "ARD usado"). Se voltea si hace
+    falta y se comprueba que la esquina y el tamaño sean los de la ventana: si no, falla.
+    """
+    import rasterio  # type: ignore[import-untyped]
+
+    with rasterio.open(ruta) as f:
+        datos = f.read(1)
+        t = f.transform
+        if t.b != 0 or t.d != 0:
+            raise ValueError(f"{ruta}: la salida de sarsen viene rotada ({t})")
+        norte = t.f + t.e * f.height if t.e > 0 else t.f
+        if t.e > 0:
+            datos = datos[::-1]
+    g = geobox.affine
+    tol = abs(g.a) / 2
+    if datos.shape != tuple(geobox.shape) or abs(t.c - g.c) > tol or abs(norte - g.f) > tol:
+        raise ValueError(
+            f"{ruta}: la salida de sarsen no calza con la ventana: forma {datos.shape} contra "
+            f"{tuple(geobox.shape)}, esquina noroeste ({t.c}, {norte}) contra ({g.c}, {g.f})"
+        )
+    return datos
+
+
 def _rtc_ventana(safe: Path, polarizacion: str, dem: Path, salida: Path) -> None:
     """Una ventana de RTC con pocos hilos. Corre en un proceso aparte (ver ``correr_aparte``)."""
     import dask
@@ -203,9 +231,9 @@ def rtc_escenas(
                         teselas_dem.update((t.id, t) for t in usadas)
                         parcial = trabajo / "parcial.tif"
                         correr_aparte(pool, _rtc_ventana, safe, pol, dem, parcial)
-                        with rasterio.open(parcial) as fuente:
-                            h, w = fuente.height, fuente.width
-                            destino.write(fuente.read(1), 1, window=Window(c, f, w, h))
+                        datos = leer_alineado(parcial, sub)
+                        h, w = datos.shape
+                        destino.write(datos, 1, window=Window(c, f, w, h))
                 rutas[pol] = ruta
             # el SAFE pesa ~1-2 GB: se borra apenas queda el gamma0 recortado
             shutil.rmtree(safe, ignore_errors=True)

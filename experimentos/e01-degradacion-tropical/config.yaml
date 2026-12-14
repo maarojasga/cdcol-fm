@@ -31,7 +31,7 @@ estratos:
   nombres: [nublado, intermedio, despejado]
   # Los fija `cdcol estratos e01 --escribir` sobre el ARD, antes de cargar la referencia o correr
   # un brazo; no se editan a mano. Si el ARD cambia y deja de darlos, `experimento` falla.
-  cortes: null
+  cortes: [29.0, 40.0]
 
 evaluacion:
   pliegues: 5                     # validación cruzada por bloques (sin fuga espacial)

@@ -70,9 +70,10 @@ cambia y ya no da los mismos cortes, `cdcol experimento` falla.
 
 | | |
 |---|---|
-| Cortes (`n_validas_anual`) | *por fijar* |
-| Píxeles de los 15 bloques | *por fijar* |
-| Sin valor (fuera) | *por fijar* |
+| Cortes (`n_validas_anual`) | **29 y 40**: nublado < 29 ≤ intermedio < 40 ≤ despejado (observaciones S2 limpias en 2024) |
+| Píxeles de los 15 bloques | 15 728 640 |
+| Sin valor (fuera) | 0 (0,00 %) |
+| Fijados | 14-dic-2026, con `cdcol estratos e01 --escribir` sobre el ARD del commit `67f0fae`, antes de cargar la referencia |
 
 **Prueba suficiente.** Antes de entrenar, `cdcol experimento` comprueba que cada pliegue tenga
 2000 candidatos de prueba por clase en cada estrato. Si no alcanzan (p. ej. poco no-bosque en el
@@ -120,6 +121,15 @@ presupuesto × estrato) y `veredicto.md`.
 Los 12 meses de 2024 de los 15 bloques, calculados en AWS Batch (ADR 0005) el 19-nov-2026, ya sin
 el desfase de +1000 de S2. Copia que no expira en `s3://<bucket>/permanente/macarena/`.
 
+> **El radar (VV, VH) de esa versión está mal ubicado y hay que recalcularlo** (14-dic-2026).
+> sarsen escribe su salida con la fila 0 al sur; el pipeline la pegaba como si fuera al norte y
+> cada ventana de 2048 px quedaba volteada de norte a sur. Se detectó comparando con OPERA RTC-S1
+> (NASA) y con el NDVI del mismo mes: en 5 bloques, la correlación del VH a 90 m con el NDVI era
+> −0,04 a 0,10 (OPERA: 0,61 a 0,82). Con el arreglo (`ard/rtc.py: leer_alineado`, que además
+> falla si la salida no calza con la ventana), una escena sobre x479_y182 da 0,62 con el NDVI y
+> 0,79 con OPERA. La parte óptica no cambia (no pasa por sarsen): los cortes de los estratos,
+> que solo usan `n_validas_s2`, siguen valiendo.
+
 - **Commit:** `67f0fae9355c5063277c7ed81c71457e34b7bb82`. Los ítems dicen `67f0fae…-modificado`
   porque al construir la imagen había un cambio sin commit en `infra/aws/cdcol-aws.sh` (quitar el
   paginador de AWS CLI). Ese archivo no entra en la imagen del cálculo, así que el código que
@@ -133,9 +143,9 @@ el desfase de +1000 de S2. Copia que no expira en `s3://<bucket>/permanente/maca
 
 ## Pendiente antes de correrlo de verdad
 
-1. **Fijar los bloques.** `cdcol elegir-bloques e01 --escribir` (necesita red) y commit de
+1. ✅ **Fijar los bloques.** `cdcol elegir-bloques e01 --escribir` (necesita red) y commit de
    `config.yaml` y `bloques.csv`.
-2. **Fijar los cortes de los estratos.** `cdcol estratos e01 --escribir` con el ARD de los 15
+2. ✅ (14-dic-2026) **Fijar los cortes de los estratos.** `cdcol estratos e01 --escribir` con el ARD de los 15
    bloques, antes de bajar la referencia; anotar cortes y píxeles sin valor en "Estratos".
 3. **Referencia.** Bajar MapBiomas Colombia colección 3 (1985-2024), año 2024, recortarla a la
    zona y confirmar la reclasificación de `config.yaml` contra su leyenda. Ojo con el código 4: en
@@ -147,7 +157,7 @@ el desfase de +1000 de S2. Copia que no expira en `s3://<bucket>/permanente/maca
 6. **AlphaEarth.** Exportar de Earth Engine los embeddings 2024 de los 15 bloques en la grilla
    nacional, y que `correr.py` los lea como rasgos `alphaearth-2024`.
 7. **Nube simulada.** Implementar el vaciado de meses en `bench/` (y en `embeber` para Galileo).
-8. **ARD con el desfase corregido.** Todo ARD anterior a la corrección del desfase de +1000 de S2
+8. ✅ (19-nov-2026, ver "ARD usado") **ARD con el desfase corregido.** Todo ARD anterior a la corrección del desfase de +1000 de S2
    se recalcula; el E01 solo corre sobre ARD nuevo.
 
 ## Limitaciones conocidas
@@ -181,3 +191,7 @@ Cada entrada dice qué datos sí existían a esa fecha.
   correr cualquier brazo: a esa fecha el ARD de 2024 de los 15 bloques ya existía y se había
   visto su nubosidad por bloque y mes, pero no existían la referencia ni ningún resultado de los
   brazos. Se agrega además la comprobación de prueba suficiente por pliegue, estrato y clase.
+- **14-dic-2026.** Se recalcula el radar del ARD por un error del pipeline (ver "ARD usado"): las
+  ventanas de sarsen se pegaban volteadas de norte a sur. No es un cambio de diseño sino la
+  corrección de un error, hecha antes de cargar la referencia o correr cualquier brazo; ningún
+  resultado del E01 existía. El brazo `local-rf` y Galileo usarán el radar corregido.
