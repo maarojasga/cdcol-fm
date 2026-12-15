@@ -111,8 +111,31 @@ RENOMBRE_S2 = {
 }
 
 
+REINTENTOS = 4  # el catálogo a veces responde "Service is unavailable" (marzo de 2024, 14-dic-2026)
+
+
 def buscar(fuente: Fuente, zona: Zona, max_items: int | None = None) -> list[Any]:
-    """Ítems STAC de la fuente que tocan la zona en su rango de fechas."""
+    """Ítems STAC de la fuente que tocan la zona en su rango de fechas.
+
+    Un corte momentáneo del catálogo (5xx, red) se reintenta con esperas de 10, 30 y 90 s:
+    tumbaba un mes entero de cálculo por una sola búsqueda.
+    """
+    import time
+
+    from pystac_client.exceptions import APIError
+
+    for intento in range(REINTENTOS):
+        try:
+            return _buscar(fuente, zona, max_items)
+        except (APIError, OSError) as e:
+            codigo = getattr(e, "status_code", None)
+            if intento == REINTENTOS - 1 or (codigo is not None and 400 <= codigo < 500):
+                raise  # un 4xx es un pedido mal hecho: reintentar no lo arregla
+            time.sleep(10 * 3**intento)
+    raise AssertionError("inalcanzable")
+
+
+def _buscar(fuente: Fuente, zona: Zona, max_items: int | None) -> list[Any]:
     import pystac_client
 
     modificador = None

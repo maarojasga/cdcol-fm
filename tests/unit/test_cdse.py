@@ -56,3 +56,33 @@ def test_solo_baja_lo_necesario(clave: str, esperado: bool) -> None:
 def test_filtra_modo_iw() -> None:
     assert es_iw(Item("x", {}, {"sar:instrument_mode": "IW"}))
     assert not es_iw(Item("x", {}, {"sar:instrument_mode": "EW"}))
+
+
+def test_buscar_reintenta_cortes_del_catalogo(monkeypatch: "pytest.MonkeyPatch") -> None:
+    import pytest
+    from pystac_client.exceptions import APIError
+
+    from cdcol_fm.config import cargar_zona
+    from cdcol_fm.fuentes import stac
+
+    llamadas = []
+
+    def falla(codigo: int, veces: int):  # type: ignore[no-untyped-def]
+        def _buscar(*_a, **_k):  # type: ignore[no-untyped-def]
+            llamadas.append(codigo)
+            if len(llamadas) <= veces:
+                e = APIError("Service is unavailable.")
+                e.status_code = codigo
+                raise e
+            return ["ítem"]
+        return _buscar
+
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+    zona = cargar_zona("prueba")
+    monkeypatch.setattr(stac, "_buscar", falla(503, 2))
+    assert stac.buscar(stac.S2_L2A, zona) == ["ítem"] and llamadas == [503, 503, 503]
+    llamadas.clear()
+    monkeypatch.setattr(stac, "_buscar", falla(400, 1))
+    with pytest.raises(APIError):  # un 4xx no se reintenta
+        stac.buscar(stac.S2_L2A, zona)
+    assert llamadas == [400]
