@@ -1,9 +1,11 @@
 """Servidor de la página (``cdcol web``): la API del chat y del visor, y en local también ``web/``.
 
 En local escucha en 127.0.0.1, sin inicio de sesión, y guarda todo en memoria. En AWS el mismo
-servidor corre en Lambda con el adaptador web (ADR 0006): exige el token de Cognito
+servidor corre en Lambda con el adaptador web (ADR 0006): valida el token de Cognito
 (``CDCOL_AUTH=cognito``), guarda el estado en S3 (``CDCOL_ESTADO``) y limita las preguntas por
-persona y día (``CDCOL_CUOTA_DIARIA``).
+persona y día (``CDCOL_CUOTA_DIARIA``). Con ``CDCOL_PUBLICO=1`` se puede mirar y preguntar sin
+sesión, con un tope de preguntas por día para todos los visitantes juntos
+(``CDCOL_CUOTA_PUBLICA``); pedir cálculos (que gastan en Batch) sigue exigiendo sesión.
 """
 
 from __future__ import annotations
@@ -44,6 +46,7 @@ from cdcol_fm.config import RAIZ_CONFIG
 
 CARPETA_WEB = RAIZ_CONFIG.parent / "web"
 USUARIO_LOCAL = "local"
+USUARIO_PUBLICO = "publico"  # todos los visitantes sin sesión: comparten conversaciones y cuota
 _MES = re.compile(r"^\d{4}-\d{2}$")
 
 
@@ -176,9 +179,12 @@ def crear_servidor(
     autenticacion: Any = None,
     cuota_diaria: int | None = None,
     calculadora: Calculadora | None = None,
+    publico: bool = False,
+    cuota_publica: int | None = None,
 ) -> ThreadingHTTPServer:
     """``autenticacion=None`` deja entrar a todos (solo para 127.0.0.1). Sin ``calculadora`` no
-    se pueden pedir cálculos (en local no hay Batch)."""
+    se pueden pedir cálculos (en local no hay Batch). Con ``publico`` y ``autenticacion``, quien
+    llega sin token mira y pregunta como visitante; pedir cálculos exige sesión."""
     estado = estado or EstadoLocal()
 
     def _nuevo_pedido(usuario: str, sel: Seleccion) -> tuple[int, dict[str, Any]]:
@@ -223,10 +229,13 @@ def crear_servidor(
             tipo = mimetypes.guess_type(ruta.name)[0] or "application/octet-stream"
             self._enviar(200, ruta.read_bytes(), tipo)
 
-        def _usuario(self) -> str:
+        def _usuario(self, obligatorio: bool = False) -> str:
             if autenticacion is None:
                 return USUARIO_LOCAL
-            return str(autenticacion.usuario(self.headers.get("Authorization")))
+            cabecera = self.headers.get("Authorization")
+            if publico and not cabecera and not obligatorio:
+                return USUARIO_PUBLICO
+            return str(autenticacion.usuario(cabecera))
 
         def do_GET(self) -> None:  # noqa: N802 (nombre que exige http.server)
             url = urlparse(self.path)
@@ -243,7 +252,7 @@ def crear_servidor(
                 if url.path == "/api/zonas":
                     self._json(zonas(almacen))
                 elif url.path == "/api/pedidos":
-                    self._json(_pedidos(usuario))
+                    self._json([] if usuario == USUARIO_PUBLICO else _pedidos(usuario))
                 elif url.path == "/api/mapa":
                     bloques = [b for b in q.get("bloques", "").split(",") if b] or None
                     _, figura = mapa(almacen, q["zona"], q["capa"], q["mes"], bloques)
@@ -261,7 +270,7 @@ def crear_servidor(
                 self._json({"error": "no existe"}, 404)
                 return
             try:
-                usuario = self._usuario()
+                usuario = self._usuario(obligatorio=ruta == "/api/pedidos")
                 largo = int(self.headers.get("Content-Length", 0))
                 if largo > 200_000:
                     raise ValueError("pedido demasiado grande")
@@ -295,8 +304,13 @@ def crear_servidor(
             if len(pregunta) > 2000:
                 self._json({"error": "la pregunta es muy larga (máximo 2000 caracteres)"}, 400)
                 return
-            if cuota_diaria and estado.contar_pregunta(usuario) > cuota_diaria:
-                aviso = f"llegaste al máximo de {cuota_diaria} preguntas por día"
+            visitante = usuario == USUARIO_PUBLICO
+            # un visitante sin tope propio queda con el de una persona, nunca sin límite
+            tope = (cuota_publica or cuota_diaria) if visitante else cuota_diaria
+            if tope and estado.contar_pregunta(usuario) > tope:
+                aviso = (f"la página llegó a las {tope} preguntas de hoy para visitantes; vuelve "
+                         "mañana o entra con tu usuario" if visitante
+                         else f"llegaste al máximo de {tope} preguntas por día")
                 self._json({"error": aviso}, 429)
                 return
             id_conv = pedido.get("conversacion") or uuid.uuid4().hex
@@ -326,5 +340,9 @@ def servidor_de_entorno(almacen: Almacen, puerto: int) -> ThreadingHTTPServer:
     estado = EstadoS3(uri_estado) if uri_estado else EstadoLocal()
     autenticacion = Cognito() if os.environ.get("CDCOL_AUTH") == "cognito" else None
     cuota = int(os.environ["CDCOL_CUOTA_DIARIA"]) if os.environ.get("CDCOL_CUOTA_DIARIA") else None
+    publico = os.environ.get("CDCOL_PUBLICO") == "1"
+    # los visitantes nunca quedan sin tope: cada pregunta gasta la llave de Anthropic
+    cuota_publica = int(os.environ.get("CDCOL_CUOTA_PUBLICA") or 100)
     return crear_servidor(almacen, puerto, estado=estado, autenticacion=autenticacion,
-                          cuota_diaria=cuota, calculadora=Calculadora.de_entorno())
+                          cuota_diaria=cuota, calculadora=Calculadora.de_entorno(),
+                          publico=publico, cuota_publica=cuota_publica)

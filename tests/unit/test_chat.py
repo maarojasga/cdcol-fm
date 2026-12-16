@@ -325,6 +325,45 @@ def test_servidor_exige_sesion_y_respeta_la_cuota(almacen: Almacen) -> None:
         servidor.server_close()
 
 
+def test_servidor_publico_deja_mirar_y_preguntar_pero_no_pedir(almacen: Almacen) -> None:
+    from cdcol_fm.chat.servidor import Cognito, crear_servidor
+
+    guion = [*_cliente_ndvi().guion, *_cliente_ndvi().guion]
+    servidor = crear_servidor(almacen, 0, ClienteFalso(guion),
+                              autenticacion=Cognito(CognitoFalso()), cuota_diaria=5,
+                              publico=True, cuota_publica=1)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{servidor.server_address[1]}"
+
+    def pedir(ruta: str, token: str | None, datos: dict[str, Any] | None = None) -> int:
+        cabeceras = {"Content-Type": "application/json"}
+        if token:
+            cabeceras["Authorization"] = f"Bearer {token}"
+        cuerpo = json.dumps(datos).encode() if datos is not None else None
+        pedido = urllib.request.Request(f"{base}{ruta}", data=cuerpo, headers=cabeceras,
+                                        method="POST" if cuerpo else "GET")
+        try:
+            return int(urllib.request.urlopen(pedido).status)
+        except urllib.error.HTTPError as e:
+            return int(e.code)
+
+    try:
+        assert pedir("/api/zonas", None) == 200
+        assert pedir("/api/pedidos", None) == 200  # un visitante no tiene pedidos: lista vacía
+        assert pedir("/api/zonas", "malo") == 401  # un token inválido no pasa por visitante
+        area = {"type": "Polygon", "coordinates": [[[-74, 3], [-73.9, 3], [-73.9, 3.1], [-74, 3]]]}
+        meses = {"desde": "2024-01", "hasta": "2024-01"}
+        pedido = {"zona": "colombia", "area": area, "meses": meses}
+        assert pedir("/api/pedidos", None, pedido) == 401  # pedir cálculos exige sesión
+        pregunta = {"zona": "macarena", "pregunta": "¿Vegetación?"}
+        # el tope de visitantes es de todos juntos; con sesión cuenta el de la persona
+        assert [pedir("/api/chat", None, pregunta) for _ in range(2)] == [200, 429]
+        assert pedir("/api/chat", "bueno", pregunta) == 200
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+
+
 def _area_en_pixeles(filas: slice, cols: slice) -> dict[str, Any]:
     """Polígono (lon/lat) que cubre esos píxeles del primer bloque sintético (centros adentro)."""
     from pyproj import Transformer

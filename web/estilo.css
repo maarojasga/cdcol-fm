@@ -19,7 +19,7 @@ header {
   display: flex; justify-content: space-between; align-items: center; gap: 12px;
 }
 #sesion { font-size: 13px; color: var(--suave); white-space: nowrap; }
-#salir {
+#salir, #entrar {
   font: inherit; padding: 2px 10px; cursor: pointer; border-radius: 6px;
   border: 1px solid var(--borde); background: var(--fondo); color: var(--texto);
 }

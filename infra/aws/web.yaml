@@ -1,6 +1,7 @@
 # Página para hablar con los datos (ADR 0006): página estática en S3 + CloudFront, API en Lambda
 # (URL de función, sin el límite de 30 s de API Gateway) e inicio de sesión con Cognito (solo
-# usuarios creados a mano). Lee el ARD del bucket de la pila cdcol-fm (ADR 0005).
+# usuarios creados a mano). Mirar y preguntar es abierto (con un tope diario para visitantes);
+# pedir cálculos exige sesión. Lee el ARD del bucket de la pila cdcol-fm (ADR 0005).
 # Se despliega con `infra/aws/cdcol-aws.sh web`; se borra con
 #   aws cloudformation delete-stack --stack-name cdcol-fm-web   (el bucket de la página vacío).
 AWSTemplateFormatVersion: "2010-09-09"
@@ -18,6 +19,10 @@ Parameters:
     Type: Number
     Default: 40
     Description: Preguntas por persona y día
+  CuotaPublica:
+    Type: Number
+    Default: 100
+    Description: Preguntas por día de todos los visitantes sin sesión juntos (gastan la llave de Anthropic)
   ColaBatch:
     Type: String
     Description: ARN de la cola de Batch de la pila cdcol-fm, a la que van los pedidos de cálculo
@@ -295,6 +300,8 @@ Resources:
           CDCOL_ESTADO: !Sub s3://${BucketDatos}
           CDCOL_AUTH: cognito
           CDCOL_CUOTA_DIARIA: !Ref CuotaDiaria
+          CDCOL_PUBLICO: "1"
+          CDCOL_CUOTA_PUBLICA: !Ref CuotaPublica
           CDCOL_COLA: !Ref ColaBatch
           CDCOL_DEFINICION: cdcol-ard-mes  # por nombre: siempre la última revisión
           CDCOL_CUOTA_CALCULO: !Ref CuotaCalculo

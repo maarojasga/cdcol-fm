@@ -360,6 +360,42 @@ def estratos(
 
 
 @app.command()
+def inventario(
+    zona: str,
+    raiz: Annotated[
+        str, typer.Option(help="Carpeta o s3://bucket/zonas con los productos")
+    ] = "data",
+    desde: Annotated[
+        str | None, typer.Option(help="Primer mes AAAA-MM; por defecto, el primero con datos")
+    ] = None,
+    hasta: Annotated[
+        str | None, typer.Option(help="Último mes AAAA-MM; por defecto, el último completo")
+    ] = None,
+    pagina: Annotated[
+        Path | None, typer.Option(help="Página de avances donde dejarlo (si no, lo imprime)")
+    ] = None,
+) -> None:
+    """Bloques, escenas, tiempo y tamaño por mes de una zona calculada (para los avances)."""
+    import json
+
+    from cdcol_fm.chat.pedidos import ultimo_mes_completo
+    from cdcol_fm.config import cargar_zona
+    from cdcol_fm.inventario import incrustar
+    from cdcol_fm.inventario import inventario as calcular
+
+    z = cargar_zona(zona)
+    fin = hasta or min(z.fecha_fin[:7], ultimo_mes_completo())
+    datos = calcular(raiz, zona, desde, fin)
+    if pagina is None:
+        typer.echo(json.dumps(datos, ensure_ascii=False, indent=1))
+        return
+    incrustar(pagina, datos)
+    t = datos["totales"]
+    typer.echo(f"{pagina}: {t['meses_completos']}/{t['meses']} meses completos, "
+               f"{t['bloques_mes']}/{t['bloques_mes_esperados']} bloques-mes, {t['gb']} GB")
+
+
+@app.command()
 def embeber(zona: str, receta: str) -> None:
     """Calcula el producto de embeddings de una receta sobre una zona."""
     _pendiente(2)

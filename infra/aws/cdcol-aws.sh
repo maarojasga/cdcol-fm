@@ -8,6 +8,7 @@
 #   infra/aws/cdcol-aws.sh probar                # 1 bloque × 1 mes, para medir disco y costo
 #   infra/aws/cdcol-aws.sh lanzar ZONA MES [BLOQUES] [con|sin]   # sin = solo óptico
 #   infra/aws/cdcol-aws.sh avance ZONA           # bloques listos por mes y producto (en S3)
+#   infra/aws/cdcol-aws.sh inventario [ZONA]     # mete el inventario en docs/avances/borrador.html
 #   infra/aws/cdcol-aws.sh lanzar-optico ZONA MES [POR_TRABAJO]  # solo S2, en varios trabajos
 #   infra/aws/cdcol-aws.sh estado                # últimos trabajos
 #   infra/aws/cdcol-aws.sh medicion ZONA MES     # tiempo, memoria y disco de esa corrida
@@ -69,6 +70,7 @@ publicar_web() {
 window.CDCOL = {
   api: "${api%/}",
   cognito: { dominio: "$(salida CognitoDominio "$PILA_WEB")", cliente: "$(salida Cliente "$PILA_WEB")" },
+  publico: true,  // mirar y preguntar sin sesión; pedir cálculos la exige
 };
 EOF
   # <ruta>/ = los avances (web/avances.html); <ruta>/cubo/ = el mapa y el chat (el resto de web/)
@@ -181,6 +183,14 @@ case "${1:-}" in
 
   registros)
     aws logs tail /cdcol-fm/batch --follow
+    ;;
+
+  inventario)
+    # bloques, escenas, horas y gigas por mes, leídos de S3, dentro de la página de avances.
+    # Corre con el Python local (el de las pruebas); después: commit y web-publicar
+    zona="${2:-macarena}"
+    PYTHONPATH="$RAIZ/src" python -X utf8 -c "from cdcol_fm.cli import app; app()" \
+      inventario "$zona" --raiz "s3://$(salida Bucket)/zonas" --pagina "$RAIZ/docs/avances/borrador.html"
     ;;
 
   avance)
@@ -301,5 +311,5 @@ case "${1:-}" in
     ;;
 
   *)
-    sed -n '2,21p' "$0"; exit 1 ;;
+    sed -n '2,22p' "$0"; exit 1 ;;
 esac

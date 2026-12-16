@@ -1,9 +1,12 @@
 // Página del cubo: mapa con los bloques calculados, visor por mes y capa, y chat con los datos.
 // Habla con la API de `cdcol web` (src/cdcol_fm/chat/servidor.py): en local, en el mismo origen y
-// sin sesión; desplegada, en la URL de config.js y con el token de Cognito (ADR 0006).
+// sin sesión; desplegada, en la URL de config.js y con el token de Cognito (ADR 0006). Con
+// `publico` en config.js se mira y se pregunta sin sesión; solo pedir cálculos la exige.
 "use strict";
 
 const CONFIG = window.CDCOL || {};
+const PUBLICO = Boolean(CONFIG.publico);
+const ZONA_INICIAL = CONFIG.zonaInicial || "macarena"; // la serie completa; si no está, la primera
 const estado = {
   zonas: [], zona: null, seleccion: new Set(), conversacion: null, capas: [],
   area: null, // polígono GeoJSON en lon/lat dibujado por la persona
@@ -53,9 +56,9 @@ async function entrar() {
   location.assign(`${CONFIG.cognito.dominio}/oauth2/authorize?${q}`);
 }
 
-// Devuelve un token vigente o redirige al inicio de sesión (y entonces no vuelve).
-async function asegurarSesion() {
-  if (!CONFIG.cognito) return true;
+// Termina el inicio de sesión si se vuelve de Cognito y renueva el token vencido. Devuelve si
+// hay un token vigente, sin mandar a nadie a iniciar sesión.
+async function recuperarSesion() {
   const codigo = new URLSearchParams(location.search).get("code");
   if (codigo) {
     history.replaceState(null, "", volverA());
@@ -70,24 +73,42 @@ async function asegurarSesion() {
     try {
       await pedirToken({ grant_type: "refresh_token", refresh_token: refresco });
       return true;
-    } catch { /* se vuelve a entrar */ }
+    } catch { /* sin sesión */ }
   }
   sesion.borrar();
+  return false;
+}
+
+// Devuelve si hay sesión; si hace falta y no la hay, redirige a iniciarla (y entonces no vuelve).
+async function asegurarSesion(exigida) {
+  if (!CONFIG.cognito) return true;
+  if (await recuperarSesion()) return true;
+  if (PUBLICO && !exigida) return true; // visitante
   await entrar();
   return false;
 }
 
-async function api(ruta, opciones = {}) {
-  if (!(await asegurarSesion())) return new Promise(() => {}); // se fue a iniciar sesión
+const conSesion = () => Boolean(CONFIG.cognito && sesion.token);
+
+async function api(ruta, opciones = {}, exigeSesion = false) {
+  if (!(await asegurarSesion(exigeSesion))) return new Promise(() => {}); // se fue a iniciar sesión
   const cabeceras = { ...(opciones.headers || {}) };
-  if (CONFIG.cognito) cabeceras.Authorization = `Bearer ${sesion.token}`;
+  if (conSesion()) cabeceras.Authorization = `Bearer ${sesion.token}`;
   const r = await fetch(`${CONFIG.api || ""}${ruta}`, { ...opciones, headers: cabeceras });
   if (r.status === 401 && CONFIG.cognito) {
     sesion.borrar();
+    if (PUBLICO && !exigeSesion) return api(ruta, opciones); // sesión vencida: sigue de visitante
     await entrar();
     return new Promise(() => {});
   }
   return r;
+}
+
+function mostrarSesion() {
+  if (!CONFIG.cognito) return;
+  $("sesion").hidden = false;
+  $("entrar").hidden = conSesion();
+  $("salir").hidden = !conSesion();
 }
 
 function salir() {
@@ -303,6 +324,8 @@ function mostrarResumen(datos) {
   $("plan-texto").textContent = texto;
   $("calcular").hidden = !(plan.faltan && datos.puede_calcular);
   $("calcular").disabled = false;
+  // pedir cálculos gasta en AWS: los visitantes entran primero (y al volver dibujan otra vez)
+  $("calcular").textContent = PUBLICO && !conSesion() ? "Entra para calcular lo que falta" : "Calcular lo que falta";
   if (plan.faltan && !datos.puede_calcular) $("plan-texto").textContent += " (Los cálculos se piden desde la página publicada en AWS.)";
 }
 
@@ -319,7 +342,7 @@ async function calcular() {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ zona: estado.zona.zona, area: estado.area, meses: periodo() }),
-  });
+  }, true);
   const datos = await r.json();
   if (!r.ok) {
     $("calcular").disabled = false;
@@ -346,6 +369,7 @@ let reloj = null;
 const ETIQUETA = { "en proceso": "en proceso", listo: "listo", "con fallas": "con fallas", "nada que calcular": "sin trabajos" };
 
 async function cargarPedidos() {
+  if (PUBLICO && !conSesion()) return; // los pedidos son de cada usuario
   const r = await api("/api/pedidos");
   if (!r.ok) return;
   const pedidos = await r.json();
@@ -692,15 +716,18 @@ $("explicar").addEventListener("click", explicarImagen);
 
 mapa.on("load", async () => {
   if (CONFIG.cognito) {
-    $("sesion").hidden = false;
     $("salir").addEventListener("click", salir);
+    $("entrar").addEventListener("click", entrar);
   }
   const r = await api("/api/zonas");
+  mostrarSesion();
   if (!r.ok) return agregarError((await r.json()).error);
   estado.zonas = await r.json();
   if (!estado.zonas.length) return agregarError("no hay zonas con datos");
   const nombre = (z) => (z.por_pedido ? `${z.zona} (todo el país)` : z.zona);
   $("zona").replaceChildren(...estado.zonas.map((z) => new Option(nombre(z), z.zona)));
-  elegirZona(estado.zonas[0].zona);
+  const inicial = estado.zonas.find((z) => z.zona === ZONA_INICIAL) || estado.zonas[0];
+  $("zona").value = inicial.zona;
+  elegirZona(inicial.zona);
   cargarPedidos();
 });

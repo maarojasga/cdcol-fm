@@ -3,335 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Avances cdcol-fm</title>
-<meta name="description" content="Estado del doctorado: cubo de datos satelitales serverless para Colombia, resultados medidos, hallazgos y decisiones para el E01.">
+<title>cdcol-fm · En construcción</title>
+<meta name="description" content="Plan de investigación y avances del proyecto cdcol-fm: página en construcción.">
+<meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=Source+Sans+3:wght@400&family=JetBrains+Mono:wght@500&display=swap">
 <style>
-/* Layout: una columna de lectura (~64ch) con un mapa de bloques junto al titular; la grilla
-   nacional de 10,24 km es el motivo visual: cada cuadro es un bloque real de La Macarena. */
+/* Aviso mientras se pule el contenido; la página completa está en docs/avances/borrador.html */
 :root {
-  --bg: #f3f6f3;
-  --surface: #ffffff;
-  --fg: #17211d;
-  --muted: #56665f;
-  --line: #d3dbd5;
-  --accent: #1f6f5c;      /* selva: óptico, lo calculado */
-  --accent-soft: #dcebe5;
-  --radar: #a8701c;       /* ámbar: radar, lo pendiente */
-  --radar-soft: #f3e6cf;
-  --alerta: #a5432f;
-  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
-  --body: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --bg: #ffffff;
+  --fg: #16201c;
+  --muted: #5a6762;
+  --accent: #1f6f5c;
   color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0f1513; --surface: #161e1b; --fg: #e4ebe7; --muted: #9aa8a1; --line: #29332f;
-    --accent: #5db99e; --accent-soft: #1d3029; --radar: #dda552; --radar-soft: #3a2e1a;
-    --alerta: #e08a73; color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #0f1513; --surface: #161e1b; --fg: #e4ebe7; --muted: #9aa8a1; --line: #29332f;
-  --accent: #5db99e; --accent-soft: #1d3029; --radar: #dda552; --radar-soft: #3a2e1a;
-  --alerta: #e08a73; color-scheme: dark;
 }
 * { box-sizing: border-box; }
 body {
+  margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 2rem 1rem;
   background: var(--bg); color: var(--fg);
-  font: 400 1.0625rem/1.6 var(--body);
-  padding-inline: 1.25rem; padding-block: 2.5rem 4rem;
+  font: 400 1.0625rem/1.6 "Source Sans 3", "Segoe UI", system-ui, sans-serif;
 }
-.pagina { max-width: 62rem; margin: 0 auto; display: grid; gap: 3.5rem; }
-h1, h2, h3 { font-family: var(--display); line-height: 1.15; text-wrap: balance; margin: 0; }
-h1 { font-size: clamp(2.1rem, 5vw, 3.2rem); font-weight: 700; letter-spacing: -0.01em; }
-h2 { font-size: 1.6rem; font-weight: 700; }
-h3 { font-size: 1.1rem; font-weight: 500; }
-p { margin: 0; max-width: 64ch; }
-a { color: var(--accent); text-underline-offset: 3px; }
-a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+main { max-width: 34rem; display: grid; gap: 1rem; }
 .etiqueta {
-  font: 500 0.75rem/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase;
-  color: var(--muted);
+  font: 500 0.72rem/1.2 "JetBrains Mono", ui-monospace, Consolas, monospace;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent);
 }
-.dato { font-family: var(--mono); font-variant-numeric: tabular-nums; }
-
-/* titular */
-.titular { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2.5rem; align-items: center; }
-.titular .texto { display: grid; gap: 1rem; min-width: 0; }
-.titular .bajada { font-size: 1.2rem; color: var(--muted); }
-.mapa { display: grid; gap: 0.6rem; justify-items: center; }
-.mapa svg { width: 11rem; height: auto; max-width: 100%; }
-.mapa .leyenda { display: grid; gap: 0.3rem; font-size: 0.8rem; color: var(--muted); }
-.mapa .leyenda span::before {
-  content: ""; display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.4rem;
-  vertical-align: -1px; border-radius: 1px;
+h1 {
+  margin: 0; font: 700 clamp(1.8rem, 6vw, 2.6rem)/1.15 "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  text-wrap: balance;
 }
-.l-e01::before { background: var(--accent); }
-.l-serie::before { background: var(--radar-soft); outline: 1px solid var(--radar); }
-
-/* cifras */
-.cifras { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
-.cifra { background: var(--surface); padding: 1rem 1.1rem; display: grid; gap: 0.35rem; align-content: start; }
-.cifra .valor { font: 500 1.7rem/1.1 var(--mono); font-variant-numeric: tabular-nums; }
-.cifra .que { font-size: 0.92rem; color: var(--muted); }
-
-section { display: grid; gap: 1.1rem; }
-section > header { display: grid; gap: 0.4rem; }
-
-/* hipótesis */
-.hipotesis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 2rem; }
-.hipotesis div { display: grid; gap: 0.2rem; min-width: 0; border-top: 2px solid var(--line); padding-top: 0.6rem; }
-.hipotesis b { font-family: var(--mono); font-weight: 500; color: var(--accent); }
-
-/* tablas */
-.tabla { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); }
-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
-th, td { text-align: left; padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { font: 500 0.75rem/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-tr:last-child td { border-bottom: 0; }
-td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.barra { height: 0.5rem; background: var(--accent); border-radius: 1px; min-width: 2px; }
-.barra.radar { background: var(--radar); }
-.nota { font-size: 0.9rem; color: var(--muted); }
-
-/* hallazgo */
-.hallazgo {
-  background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--radar);
-  padding: 1.2rem 1.3rem; display: grid; gap: 0.8rem;
-}
-.comparacion { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; }
-.comparacion div { display: grid; gap: 0.2rem; }
-.comparacion .valor { font: 500 1.4rem/1 var(--mono); }
-.malo { color: var(--alerta); }
-.bueno { color: var(--accent); }
-
-/* estado */
-.lista { display: grid; gap: 0.55rem; padding: 0; margin: 0; list-style: none; }
-.lista li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.9rem; align-items: baseline; }
-.chip {
-  font: 500 0.72rem/1 var(--mono); letter-spacing: 0.05em; text-transform: uppercase;
-  padding: 0.3rem 0.45rem; border-radius: 3px; text-align: center; white-space: nowrap;
-}
-.hecho { background: var(--accent-soft); color: var(--accent); }
-.curso { background: var(--radar-soft); color: var(--radar); }
-.pendiente { background: transparent; color: var(--muted); outline: 1px dashed var(--line); }
-
-/* calendario */
-.calendario { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border-top: 2px solid var(--fg); }
-.calendario div { padding: 0.7rem 0.8rem 0 0; display: grid; gap: 0.25rem; }
-.calendario .cuando { font: 500 0.85rem/1 var(--mono); }
-
-/* decisiones */
-.decisiones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
-.decision { background: var(--surface); border: 1px solid var(--line); padding: 1rem 1.1rem; display: grid; gap: 0.45rem; align-content: start; min-width: 0; }
-.decision .opciones { font-size: 0.95rem; color: var(--muted); }
-
-pre.mermaid { background: var(--surface); border: 1px solid var(--line); padding: 1rem; overflow-x: auto; margin: 0; }
-footer { border-top: 1px solid var(--line); padding-top: 1rem; display: grid; gap: 0.35rem; color: var(--muted); font-size: 0.9rem; }
-
-@media (max-width: 760px) {
-  .titular { grid-template-columns: 1fr; }
-  .cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hipotesis, .decisiones { grid-template-columns: 1fr; }
-  .calendario { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 1rem; }
-  .comparacion { grid-template-columns: 1fr; }
-  .lista li { grid-template-columns: 1fr; gap: 0.3rem; }
-  .lista .chip { justify-self: start; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .mapa rect.e01 { transition: opacity 0.2s; }
-}
-body { margin: 0; }
+p { margin: 0; color: var(--muted); }
 </style>
 </head>
 <body>
-<main class="pagina">
-
-  <header class="titular">
-    <div class="texto">
-      <span class="etiqueta">Doctorado · Universidad de los Andes · 15 de diciembre de 2026</span>
-      <h1>Cubo de datos tropical para Colombia</h1>
-      <p class="bajada">Estado del proyecto cdcol-fm: un cubo de imágenes satelitales que solo gasta cuando alguien lo usa, y el primer experimento (E01) sobre cuánto se degrada un modelo fundacional global en el trópico nublado.</p>
-    </div>
-    <figure class="mapa" aria-label="Los 105 bloques de La Macarena; los 15 del E01 en verde">
-      <svg id="grilla" viewBox="0 0 70 150" role="img" aria-labelledby="grilla-titulo">
-        <title id="grilla-titulo">Grilla de La Macarena: 7 × 15 bloques de 10,24 km; 15 elegidos para el E01</title>
-      </svg>
-      <figcaption class="leyenda">
-        <span class="l-e01">15 bloques del E01 (2024)</span>
-        <span class="l-serie">105 bloques, serie 2023–2026 en cálculo</span>
-        <span class="dato">1 cuadro = 10,24 × 10,24 km</span>
-      </figcaption>
-    </figure>
-  </header>
-
-  <div class="cifras" role="list">
-    <div class="cifra" role="listitem"><span class="valor">15 × 12</span><span class="que">bloques × meses del E01 con ARD (óptico + radar) en la nube</span></div>
-    <div class="cifra" role="listitem"><span class="valor">82 min</span><span class="que">mediana para un mes de 15 bloques en AWS (medido en 11 meses)</span></div>
-    <div class="cifra" role="listitem"><span class="valor">25,6 MB</span><span class="que">por bloque y mes; guardarlo un año cuesta menos que recalcularlo una vez</span></div>
-    <div class="cifra" role="listitem"><span class="valor">0 USD</span><span class="que">de servidores encendidos en reposo: solo se paga almacenamiento y cálculo usado</span></div>
-  </div>
-
-  <section>
-    <header>
-      <span class="etiqueta">La pregunta de investigación</span>
-      <h2>Qué se pone a prueba</h2>
-    </header>
-    <div class="hipotesis">
-      <div><b>H1 · degradación</b><p>En el estrato más nublado, una sonda lineal sobre Galileo-tiny congelado rinde menos que un bosque aleatorio local entrenado con el mismo ARD.</p></div>
-      <div><b>H2 · la nube lo explica</b><p>La brecha es mayor en el estrato nublado que en el despejado. H2c lo vuelve causal: se vacían meses ópticos en los mismos píxeles.</p></div>
-      <div><b>H3 · costo</b><p>Un cubo perezoso (calcula solo lo pedido, guarda lo calculado) cuesta centavos en reposo frente a precalcular todo el país.</p></div>
-      <div><b>H4 · reproducibilidad</b><p>Un producto se puede borrar y reconstruir con la misma identidad a partir de una huella pequeña (manifiesto + radar compactado).</p></div>
-    </div>
-    <p class="nota">Criterio fijado antes de ver datos: exactitud balanceada con 100 etiquetas por clase, margen de 2 puntos, IC 95 % por bootstrap que remuestrea bloques.</p>
-  </section>
-
-  <section>
-    <header>
-      <span class="etiqueta">Lo construido</span>
-      <h2>Arquitectura en funcionamiento</h2>
-      <p>Todo corre en AWS (Oregón, junto a los datos de Sentinel-2). Nada queda encendido: Batch, Lambda y Cognito no cobran sin uso.</p>
-    </header>
-<pre class="mermaid">
-flowchart LR
-  S2["Sentinel-2 L2A<br/>Earth Search"] --> B
-  S1["Sentinel-1 GRD<br/>bucket abierto de AWS"] --> B
-  DEM["Copernicus DEM<br/>GLO-30"] --> B
-  B["AWS Batch · Fargate Spot<br/>cdcol ard-mes"] --> S3[("S3: ARD por bloque y mes<br/>Glacier a los 30 días")]
-  S3 --> L["Lambda: API y chat<br/>(Claude con herramientas)"]
-  L --> P["Página con mapa<br/>CloudFront + Cognito"]
-  P -- "pedido de un área" --> B
-</pre>
-    <ul class="lista">
-      <li><span class="chip hecho">Hecho</span><span>Cálculo bajo demanda del ARD mensual (óptico, radar corregido por relieve y capas de calidad) en la grilla nacional EPSG:9377, con linaje de cada escena y commit.</span></li>
-      <li><span class="chip hecho">Hecho</span><span>Página con mapa: dibujar un área en cualquier parte de Colombia, ver lo calculado, pedir lo que falta (con costo estimado) y preguntar a un asistente que responde solo con cifras consultadas a los datos.</span></li>
-      <li><span class="chip hecho">Hecho</span><span>Almacenamiento por temperatura: lo reciente en S3, lo viejo en Glacier, lo publicado en una copia que nunca expira.</span></li>
-      <li><span class="chip curso">En curso</span><span>Serie completa de La Macarena: 105 bloques × 47 meses (enero 2023 a noviembre 2026), unos 14–16 h de cálculo y ~15 USD estimados.</span></li>
-    </ul>
-  </section>
-
-  <section>
-    <header>
-      <span class="etiqueta">Resultados medidos</span>
-      <h2>Dónde se va el tiempo</h2>
-      <p>Mediana de 11 meses del E01 (15 bloques, 4 vCPU y 16 GB por trabajo). Los meses corren en paralelo, así que un año tarda lo que el mes más lento.</p>
-    </header>
-    <div class="tabla">
-      <table>
-        <thead><tr><th>Etapa</th><th>Mediana</th><th>Rango</th><th style="width:40%">Proporción</th></tr></thead>
-        <tbody>
-          <tr><td>Descarga del radar (Sentinel-1)</td><td class="num">2,5 min</td><td class="num">2–3 min</td><td><div class="barra radar" style="width:3%"></div></td></tr>
-          <tr><td>Corrección del radar por relieve</td><td class="num">59 min</td><td class="num">37–81 min</td><td><div class="barra radar" style="width:72%"></div></td></tr>
-          <tr><td>Óptico, compuesto y escritura de los bloques</td><td class="num">21 min</td><td class="num">10–31 min</td><td><div class="barra" style="width:25%"></div></td></tr>
-          <tr><td><b>Total por mes</b></td><td class="num"><b>82 min</b></td><td class="num">49–115 min</td><td></td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="nota">Tres cuartos del tiempo son la corrección del radar: es la palanca principal de costo. Cada trabajo usa 1,4–2 GB de memoria de los 16 asignados. La página publicada responde con mediana de 2,1 s.</p>
-
-    <div class="tabla">
-      <table>
-        <thead><tr><th>Prueba</th><th>Resultado</th></tr></thead>
-        <tbody>
-          <tr><td>Reconstruir el óptico de un bloque-mes (H4)</td><td>Mismas 85 escenas; <b>13 de 14 capas idénticas píxel a píxel</b>; la restante difiere 3,6 × 10⁻⁷ (redondeo). Tarda 5 min contra 55 min de cálculo completo.</td></tr>
-          <tr><td>Huella para revivir un producto</td><td class="num">3,4 MB contra 25,6 MB (radar compactado con error ≤ 0,005 dB)</td></tr>
-          <tr><td>Radar del bucket de AWS contra Copernicus</td><td>La misma escena, idéntica byte a byte; sin el límite de descargas de Copernicus.</td></tr>
-          <tr><td>Desfase de +1000 de Sentinel-2</td><td>Corregido y verificado (rojo sobre bosque ≈ 300, no &gt; 1000).</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <section>
-    <header>
-      <span class="etiqueta">Hallazgo</span>
-      <h2>Un error en el radar, encontrado antes de correr el E01</h2>
-    </header>
-    <div class="hallazgo">
-      <p>Al comparar nuestro radar con el producto RTC de la NASA (OPERA) y con el NDVI del mismo mes, los niveles coincidían pero los lugares no. La causa: la librería de corrección escribe con el sur arriba y el pipeline pegaba cada ventana de 2048 px como si fuera al revés. Se corrigió, se agregó una verificación que falla si una ventana no calza, y se recalculó el radar del E01.</p>
-      <div class="comparacion">
-        <div><span class="etiqueta">VH contra NDVI, antes</span><span class="valor malo">0,13</span></div>
-        <div><span class="etiqueta">VH contra NDVI, corregido</span><span class="valor bueno">0,62</span></div>
-        <div><span class="etiqueta">Referencia OPERA</span><span class="valor">0,67</span></div>
-      </div>
-      <p class="nota">Una escena sobre el bloque x479_y182, correlación a 90 m. Ningún resultado del E01 existía; queda documentado como corrección de un error, no como cambio de diseño.</p>
-    </div>
-  </section>
-
-  <section>
-    <header>
-      <span class="etiqueta">E01 · La Macarena, 2024</span>
-      <h2>Qué falta para correr el experimento</h2>
-    </header>
-    <ul class="lista">
-      <li><span class="chip hecho">Hecho</span><span>Pre-registro: bloques fijados por regla (15 de 65 elegibles, de sur a norte), AlphaEarth como línea base externa, nube simulada nivel 1, Galileo-tiny solo.</span></li>
-      <li><span class="chip hecho">Hecho</span><span>Estratos de nubosidad fijados antes de cargar la referencia: <span class="dato">29</span> y <span class="dato">40</span> observaciones limpias al año, sobre 15 728 640 píxeles.</span></li>
-      <li><span class="chip hecho">Hecho</span><span>ARD 2024 con el desfase corregido; radar recalculado tras el arreglo (el último mes termina con la serie en curso).</span></li>
-      <li><span class="chip pendiente">Pendiente</span><span>Referencia MapBiomas Colombia 2024 y 300 puntos fotointerpretados.</span></li>
-      <li><span class="chip pendiente">Pendiente</span><span>Factibilidad de Galileo-tiny en CPU y comando para calcular sus embeddings.</span></li>
-      <li><span class="chip pendiente">Pendiente</span><span>Exportar AlphaEarth 2024 e implementar el vaciado de meses (H2c).</span></li>
-    </ul>
-    <div class="calendario">
-      <div><span class="cuando">Dic 2026</span><span>Referencia y puntos</span></div>
-      <div><span class="cuando">Ene–feb 2027</span><span>Galileo y embeddings</span></div>
-      <div><span class="cuando">Abr 2027</span><span>Resultados del E01</span></div>
-      <div><span class="cuando">Jun 2027</span><span>Envío del primer artículo</span></div>
-    </div>
-  </section>
-
-  <section>
-    <header>
-      <span class="etiqueta">Para conversar</span>
-      <h2>Decisiones que necesito tomar con usted</h2>
-    </header>
-    <div class="decisiones">
-      <div class="decision"><h3>Dónde publicar el E01</h3><p class="opciones">Revista o congreso para un envío en junio de 2027.</p></div>
-      <div class="decision"><h3>Radar propio u OPERA</h3><p class="opciones">El nuestro a 10 m es el del pre-registro; OPERA (30 m) es gratis y ya corregido. Propuesta: medir cuánto cambia la exactitud con radar a 10, 20 y 30 m. Si no cambia, es un argumento para H3.</p></div>
-      <div class="decision"><h3>Criterio de "misma identidad" (H4)</h3><p class="opciones">Propuesta: bit a bit en capas enteras; diferencia relativa ≤ 10⁻⁶ en capas con decimales.</p></div>
-      <div class="decision"><h3>Alcance</h3><p class="opciones">Foco en Colombia. Un mes de todo el país costaría ~70–90 USD (estimado); un ejercicio en Lima (Perú) quedó en pausa.</p></div>
-    </div>
-  </section>
-
-  <footer>
-    <span>Mapa y chat del cubo (con usuario autorizado): <a href="cubo/">abrir el cubo</a></span>
-    <span>Cifras medidas en AWS entre el 18 de noviembre y el 14 de diciembre de 2026; las marcadas como estimadas no están medidas.</span>
-  </footer>
+<main>
+  <span class="etiqueta">cdcol-fm · Universidad de los Andes</span>
+  <h1>Página en construcción</h1>
+  <p>Estamos preparando el plan de investigación y los avances del proyecto. Vuelve pronto.</p>
 </main>
-
-<script>
-(function () {
-  // los 105 bloques de La Macarena (columna, fila de la grilla nacional) y los 15 del E01
-  var cols = [476, 482], filas = [175, 189];
-  var e01 = ["477_177","477_187","478_187","479_177","479_182","479_184","479_188","480_182","480_186","480_187","481_176","481_177","481_183","481_184","481_188"];
-  var svg = document.getElementById("grilla"), ns = "http://www.w3.org/2000/svg";
-  for (var f = filas[0]; f <= filas[1]; f++) {
-    for (var c = cols[0]; c <= cols[1]; c++) {
-      var r = document.createElementNS(ns, "rect");
-      var es = e01.indexOf(c + "_" + f) >= 0;
-      r.setAttribute("x", (c - cols[0]) * 10 + 0.6);
-      r.setAttribute("y", (filas[1] - f) * 10 + 0.6);  // el norte arriba
-      r.setAttribute("width", 8.8); r.setAttribute("height", 8.8); r.setAttribute("rx", 0.6);
-      r.style.fill = es ? "var(--accent)" : "var(--radar-soft)";
-      r.style.stroke = es ? "var(--accent)" : "var(--radar)";
-      r.style.strokeWidth = es ? "0" : "0.5";
-      if (es) r.setAttribute("class", "e01");
-      var t = document.createElementNS(ns, "title");
-      t.textContent = "x" + c + "_y" + f + (es ? " · E01" : "");
-      r.appendChild(t);
-      svg.appendChild(r);
-    }
-  }
-})();
-</script>
-<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
-<script>
-  // el diagrama se dibuja con mermaid; en el visor de artefactos lo hacía la plataforma
-  var oscuro = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  mermaid.initialize({ startOnLoad: true, theme: oscuro ? "dark" : "neutral", securityLevel: "strict" });
-</script>
 </body>
 </html>
