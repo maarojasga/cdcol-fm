@@ -122,12 +122,14 @@ def buscar(fuente: Fuente, zona: Zona, max_items: int | None = None) -> list[Any
     """
     import time
 
+    from pystac.errors import STACError
     from pystac_client.exceptions import APIError
 
     for intento in range(REINTENTOS):
         try:
             return _buscar(fuente, zona, max_items)
-        except (APIError, OSError) as e:
+        # STACError: la raíz no devuelve un catálogo (Planetary Computer, 14-dic-2026)
+        except (APIError, STACError, OSError) as e:
             codigo = getattr(e, "status_code", None)
             if intento == REINTENTOS - 1 or (codigo is not None and 400 <= codigo < 500):
                 raise  # un 4xx es un pedido mal hecho: reintentar no lo arregla

@@ -6,6 +6,7 @@ zona y en la grilla nacional: la salida cae alineada con S2 sin remuestrear otra
 
 from __future__ import annotations
 
+import re
 import shutil
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
@@ -26,6 +27,11 @@ TROZO = 1024  # chunks por defecto de sarsen.terrain_correction
 VENTANA = 2048  # lado (px) de cada corrida de sarsen; acota la memoria
 # Hilos de dask dentro de sarsen. Con 4 (los núcleos del runner) los picos pasan de 15 GB.
 HILOS_SARSEN = 2
+# órbita (absoluta o relativa) de inicio y de fin en el manifest.safe
+_ORBITA = re.compile(
+    r'(?P<inicio><safe:(?P<tag>orbitNumber|relativeOrbitNumber) type="start">(?P<num>\d+)'
+    r'</safe:(?P=tag)>\s*<safe:(?P=tag) type="stop">)(?P<fin>\d+)'
+)
 
 
 def preparar_dem(zona: Zona, pais: Pais, ruta: Path, geobox: Any = None) -> tuple[Path, list[Any]]:
@@ -52,6 +58,24 @@ def preparar_dem(zona: Zona, pais: Pais, ruta: Path, geobox: Any = None) -> tupl
     ruta.parent.mkdir(parents=True, exist_ok=True)
     dem.astype("float32").rio.to_raster(ruta)
     return ruta, items
+
+
+def unificar_orbita(safe: Path) -> list[str]:
+    """Deja la órbita de fin igual a la de inicio en el manifiesto; devuelve lo que cambió.
+
+    Una escena que cruza el nodo ascendente (el ecuador, en pasos ascendentes) empieza en una
+    órbita y termina en la siguiente. xarray-sentinel 0.9.6 y 0.9.7 rechazan ese manifiesto, y
+    con eso caía el mes entero (S1C y S1D sobre la Macarena, mayo de 2025 en adelante). Es solo
+    metadato: sarsen ubica la escena con los vectores de órbita de las anotaciones.
+    """
+    manifiesto = safe / "manifest.safe"
+    texto = manifiesto.read_text(encoding="utf-8")
+    cambios = [
+        f"{m['tag']} {m['num']}-{m['fin']}" for m in _ORBITA.finditer(texto) if m["num"] != m["fin"]
+    ]
+    if cambios:
+        manifiesto.write_text(_ORBITA.sub(r"\g<inicio>\g<num>", texto), encoding="utf-8")
+    return cambios
 
 
 def rtc_escena(safe: Path, polarizacion: str, dem: Path, salida: Path) -> xr.DataArray:
@@ -206,6 +230,9 @@ def rtc_escenas(
             avisar(f"RTC inicio {item.id} {ancho}x{alto} px en {len(ventanas)} ventanas")
             with cronometro("s1_descarga"):
                 safe = descargar_safe(item, trabajo / "safe")
+            cambios = unificar_orbita(safe)
+            if cambios:
+                avisar(f"RTC {item.id} cruza el nodo ({', '.join(cambios)}): queda la de inicio")
             rutas = {}
             teselas_dem: dict[str, Any] = {}
             for pol in ("VV", "VH"):

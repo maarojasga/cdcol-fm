@@ -86,3 +86,22 @@ def test_buscar_reintenta_cortes_del_catalogo(monkeypatch: "pytest.MonkeyPatch")
     with pytest.raises(APIError):  # un 4xx no se reintenta
         stac.buscar(stac.S2_L2A, zona)
     assert llamadas == [400]
+
+
+def test_buscar_reintenta_raiz_del_catalogo_caida(monkeypatch: "pytest.MonkeyPatch") -> None:
+    from pystac.errors import STACError
+
+    from cdcol_fm.config import cargar_zona
+    from cdcol_fm.fuentes import stac
+
+    llamadas = []
+
+    def _buscar(*_a, **_k):  # type: ignore[no-untyped-def]
+        llamadas.append(1)
+        if len(llamadas) == 1:
+            raise STACError("HREF: '…/api/stac/v1/' does not resolve to a STAC object")
+        return ["ítem"]
+
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+    monkeypatch.setattr(stac, "_buscar", _buscar)
+    assert stac.buscar(stac.DEM_GLO30, cargar_zona("prueba")) == ["ítem"] and len(llamadas) == 2

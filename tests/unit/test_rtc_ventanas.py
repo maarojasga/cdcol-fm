@@ -138,3 +138,29 @@ def test_la_salida_de_sarsen_se_pega_con_el_norte_arriba(tmp_path: Path) -> None
     escribir(tmp_path / "corrida.tif", filas_norte_a_sur, Affine(10, 0, oeste + 10, 0, -10, norte))
     with pytest.raises(ValueError, match="no calza"):
         leer_alineado(tmp_path / "corrida.tif", ventana)
+
+
+# fragmento del manifest.safe de S1C_IW_GRDH_1SDV_20250601T231216_20250601T231241_002595_005626
+_MANIFIESTO = """<xfdu:XFDU><metadataSection><safe:orbitReference>
+            <safe:orbitNumber type="start">{a}</safe:orbitNumber>
+            <safe:orbitNumber type="stop">{b}</safe:orbitNumber>
+            <safe:relativeOrbitNumber type="start">{r}</safe:relativeOrbitNumber>
+            <safe:relativeOrbitNumber type="stop">{s}</safe:relativeOrbitNumber>
+</safe:orbitReference></metadataSection></xfdu:XFDU>"""
+
+
+def test_unificar_orbita_de_escena_que_cruza_el_nodo(tmp_path: Path) -> None:
+    from cdcol_fm.ard.rtc import unificar_orbita
+
+    safe = tmp_path / "cruza.SAFE"
+    safe.mkdir()
+    (safe / "manifest.safe").write_text(_MANIFIESTO.format(a=2595, b=2596, r=149, s=150))
+    assert unificar_orbita(safe) == ["orbitNumber 2595-2596", "relativeOrbitNumber 149-150"]
+    assert (safe / "manifest.safe").read_text() == _MANIFIESTO.format(a=2595, b=2595, r=149, s=149)
+    assert unificar_orbita(safe) == []  # ya unificada: no cambia nada
+
+    normal = tmp_path / "normal.SAFE"
+    normal.mkdir()
+    texto = _MANIFIESTO.format(a=52101, b=52101, r=4, s=4)
+    (normal / "manifest.safe").write_text(texto)
+    assert unificar_orbita(normal) == [] and (normal / "manifest.safe").read_text() == texto
