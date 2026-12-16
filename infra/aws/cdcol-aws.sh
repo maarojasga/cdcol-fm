@@ -18,6 +18,7 @@
 #   infra/aws/cdcol-aws.sh web-publicar          # solo vuelve a subir web/
 #   infra/aws/cdcol-aws.sh usuario CORREO        # da acceso (le llega una contraseña temporal)
 #   infra/aws/cdcol-aws.sh web-registros         # registros de la API, en vivo
+#   infra/aws/cdcol-aws.sh dominio DOMINIO       # dominio propio (Route 53 + certificado + CloudFront)
 set -euo pipefail
 
 export AWS_REGION="${AWS_REGION:-us-west-2}"  # donde están los COG de S2 de Earth Search
@@ -70,10 +71,19 @@ window.CDCOL = {
   cognito: { dominio: "$(salida CognitoDominio "$PILA_WEB")", cliente: "$(salida Cliente "$PILA_WEB")" },
 };
 EOF
-  aws s3 sync "$RAIZ/web" "s3://$bucket" --delete --exclude config.js
-  aws s3 cp "$config" "s3://$bucket/config.js" --cache-control no-cache \
+  # <ruta>/ = los avances (web/avances.html); <ruta>/cubo/ = el mapa y el chat (el resto de web/)
+  local ruta
+  ruta=$(salida Ruta "$PILA_WEB" 2>/dev/null || true)
+  [ -z "$ruta" ] || [ "$ruta" = None ] && ruta="educacion/doctorado/cdcol-fm"
+  aws s3 sync "$RAIZ/web" "s3://$bucket/$ruta/cubo" --delete \
+    --exclude config.js --exclude avances.html
+  aws s3 cp "$RAIZ/web/avances.html" "s3://$bucket/$ruta/index.html" \
+    --content-type "text/html; charset=utf-8"
+  aws s3 cp "$config" "s3://$bucket/$ruta/cubo/config.js" --cache-control no-cache \
     --content-type application/javascript
   rm -f "$config"
+  # lo que quedó fuera de la ruta (la página vieja en la raíz) ya no se sirve: se borra
+  aws s3 rm "s3://$bucket" --recursive --exclude "$ruta/*" >/dev/null
   # "/*" no es una ruta de Windows: que Git Bash no la convierta
   MSYS2_ARG_CONV_EXCL="*" aws cloudfront create-invalidation \
     --distribution-id "$(salida Distribucion "$PILA_WEB")" --paths "/*" >/dev/null
@@ -123,7 +133,10 @@ case "${1:-}" in
     # Fargate corre x86_64; --platform evita una imagen ARM si se construye en un Mac M
     docker build --platform linux/amd64 --build-arg CDCOL_COMMIT="$commit" \
       -t "$uri:latest" -t "$uri:${commit:0:7}" "$RAIZ"
-    docker push --all-tags "$uri"
+    # solo las dos etiquetas de esta imagen: --all-tags volvía a subir todas las etiquetas viejas
+    # que quedaban en el computador, y ECR (que guarda las 3 últimas) podía borrar la buena
+    docker push "$uri:latest"
+    docker push "$uri:${commit:0:7}"
     ;;
 
   lanzar|probar)
@@ -230,10 +243,61 @@ case "${1:-}" in
     echo "$correo creado: le llega un correo con una contraseña temporal (vence en 7 días)."
     ;;
 
+  dominio)
+    # dominio propio para la página: zona en Route 53, certificado en us-east-1 (CloudFront solo
+    # usa certificados de ahí) y el dominio en CloudFront, Cognito, la API y el DNS. Se puede
+    # correr varias veces: retoma donde quedó
+    dominio="${2:?uso: dominio DOMINIO (p. ej. alejandrarojas.co)}"
+    zona=$(aws route53 list-hosted-zones-by-name --dns-name "$dominio" \
+      --query "HostedZones[?Name=='$dominio.'].Id|[0]" --output text)
+    if [ -z "$zona" ] || [ "$zona" = None ]; then
+      zona=$(aws route53 create-hosted-zone --name "$dominio" \
+        --caller-reference "cdcol-fm-$(date +%s)" --query HostedZone.Id --output text)
+      echo "Zona DNS creada en Route 53 ($zona)"
+    fi
+    zona="${zona##*/}"
+    echo "Servidores de nombres que van en Hostinger (Dominios > $dominio > DNS / Nameservers):"
+    aws route53 get-hosted-zone --id "$zona" --query "DelegationSet.NameServers" --output text \
+      | tr '\t' '\n' | sed 's/^/  /'
+
+    cert=$(aws acm list-certificates --region us-east-1 \
+      --certificate-statuses ISSUED PENDING_VALIDATION \
+      --query "CertificateSummaryList[?DomainName=='$dominio'].CertificateArn|[0]" --output text)
+    if [ -z "$cert" ] || [ "$cert" = None ]; then
+      cert=$(aws acm request-certificate --region us-east-1 --domain-name "$dominio" \
+        --subject-alternative-names "www.$dominio" --validation-method DNS \
+        --query CertificateArn --output text)
+      echo "Certificado pedido; esperando sus registros de validación..."
+      sleep 15
+    fi
+    # los registros con que ACM comprueba que el dominio es tuyo, en la zona (idempotente)
+    aws acm describe-certificate --region us-east-1 --certificate-arn "$cert" \
+      --query "Certificate.DomainValidationOptions[].ResourceRecord.[Name,Value]" --output text \
+      | sort -u | while read -r nombre valor; do
+        [ -n "$nombre" ] || continue
+        aws route53 change-resource-record-sets --hosted-zone-id "$zona" --change-batch \
+          "{\"Changes\":[{\"Action\":\"UPSERT\",\"ResourceRecordSet\":{\"Name\":\"$nombre\",\"Type\":\"CNAME\",\"TTL\":300,\"ResourceRecords\":[{\"Value\":\"$valor\"}]}}]}" \
+          >/dev/null
+      done
+    estado=$(aws acm describe-certificate --region us-east-1 --certificate-arn "$cert" \
+      --query Certificate.Status --output text)
+    if [ "$estado" != ISSUED ]; then
+      echo "Certificado: $estado. Pon los servidores de nombres de arriba en Hostinger y vuelve"
+      echo "a correr '$0 dominio $dominio' cuando el DNS cambie (de minutos a unas horas)."
+      exit 0
+    fi
+    echo "Certificado emitido. Conectando $dominio a la página..."
+    aws cloudformation deploy --stack-name "$PILA_WEB" \
+      --template-file "$RAIZ/infra/aws/web.yaml" \
+      --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset \
+      --parameter-overrides Dominio="$dominio" CertificadoArn="$cert" ZonaDns="$zona"
+    publicar_web
+    ;;
+
   web-registros)
     aws logs tail /aws/lambda/cdcol-fm-web --follow
     ;;
 
   *)
-    sed -n '2,20p' "$0"; exit 1 ;;
+    sed -n '2,21p' "$0"; exit 1 ;;
 esac
