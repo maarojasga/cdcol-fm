@@ -3,159 +3,233 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Avances cdcol-fm</title>
-<meta name="description" content="Estado del doctorado: cubo de datos satelitales serverless para Colombia, resultados medidos, hallazgos y decisiones para el E01.">
+<title>cdcol-fm · Plan de investigación y avances</title>
+<meta name="description" content="De CDCol a un cubo de datos cloud-native: plan de investigación del primer semestre y estado del proyecto cdcol-fm.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
-/* Layout: una columna de lectura (~64ch) con un mapa de bloques junto al titular; la grilla
-   nacional de 10,24 km es el motivo visual: cada cuadro es un bloque real de La Macarena. */
+/* Página de lectura en blanco: índice fijo a la izquierda, una columna de ~64ch, tablas a lo
+   ancho. Verde = hecho/óptico, ámbar = en curso/radar, gris = pendiente o por confirmar. */
 :root {
-  --bg: #f3f6f3;
-  --surface: #ffffff;
-  --fg: #17211d;
-  --muted: #56665f;
-  --line: #d3dbd5;
-  --accent: #1f6f5c;      /* selva: óptico, lo calculado */
-  --accent-soft: #dcebe5;
-  --radar: #a8701c;       /* ámbar: radar, lo pendiente */
-  --radar-soft: #f3e6cf;
+  --bg: #ffffff;
+  --panel: #f7f8f7;
+  --fg: #16201c;
+  --muted: #5a6762;
+  --line: #e3e7e4;
+  --line-fuerte: #c9d0cc;
+  --accent: #1f6f5c;
+  --accent-soft: #e4f0eb;
+  --radar: #9a6516;
+  --radar-soft: #f6ecda;
   --alerta: #a5432f;
   --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
   --body: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0f1513; --surface: #161e1b; --fg: #e4ebe7; --muted: #9aa8a1; --line: #29332f;
-    --accent: #5db99e; --accent-soft: #1d3029; --radar: #dda552; --radar-soft: #3a2e1a;
-    --alerta: #e08a73; color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #0f1513; --surface: #161e1b; --fg: #e4ebe7; --muted: #9aa8a1; --line: #29332f;
-  --accent: #5db99e; --accent-soft: #1d3029; --radar: #dda552; --radar-soft: #3a2e1a;
-  --alerta: #e08a73; color-scheme: dark;
-}
 * { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 1.5rem; }
 body {
-  background: var(--bg); color: var(--fg);
+  margin: 0; background: var(--bg); color: var(--fg);
   font: 400 1.0625rem/1.6 var(--body);
-  padding-inline: 1.25rem; padding-block: 2.5rem 4rem;
 }
-.pagina { max-width: 62rem; margin: 0 auto; display: grid; gap: 3.5rem; }
+.marco {
+  max-width: 72rem; margin: 0 auto; padding: 3rem 1.5rem 5rem;
+  display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); gap: 3.5rem;
+}
 h1, h2, h3 { font-family: var(--display); line-height: 1.15; text-wrap: balance; margin: 0; }
-h1 { font-size: clamp(2.1rem, 5vw, 3.2rem); font-weight: 700; letter-spacing: -0.01em; }
-h2 { font-size: 1.6rem; font-weight: 700; }
-h3 { font-size: 1.1rem; font-weight: 500; }
-p { margin: 0; max-width: 64ch; }
+h1 { font-size: clamp(2rem, 4.2vw, 2.9rem); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.55rem; font-weight: 700; }
+h3 { font-size: 1.1rem; font-weight: 600; }
+p { margin: 0; max-width: 66ch; }
 a { color: var(--accent); text-underline-offset: 3px; }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .etiqueta {
-  font: 500 0.75rem/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase;
-  color: var(--muted);
+  font: 500 0.72rem/1.2 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
 }
 .dato { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.nota { font-size: 0.92rem; color: var(--muted); }
+ul.puntos { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.35rem; max-width: 66ch; }
+
+/* índice */
+nav.indice { position: sticky; top: 1.5rem; align-self: start; font-size: 0.92rem; }
+nav.indice ol { list-style: none; margin: 0.8rem 0 0; padding: 0; display: grid; gap: 0.15rem; counter-reset: s; }
+nav.indice li { counter-increment: s; }
+nav.indice ol a {
+  display: grid; grid-template-columns: 1.6rem 1fr; padding: 0.25rem 0.5rem; border-radius: 4px;
+  color: var(--muted); text-decoration: none; border-left: 2px solid transparent;
+}
+nav.indice ol a::before { content: counter(s); font: 500 0.78rem/1.6 var(--mono); }
+nav.indice ol a:hover { color: var(--fg); background: var(--panel); }
+nav.indice ol a.activo { color: var(--fg); border-left-color: var(--accent); background: var(--panel); }
+nav.indice .cubo { display: block; margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+
+.contenido { display: grid; gap: 4rem; min-width: 0; }
+section { display: grid; gap: 1.2rem; }
+section > header { display: grid; gap: 0.45rem; padding-bottom: 0.9rem; border-bottom: 1px solid var(--line); }
+section > header .num { font: 500 0.8rem/1 var(--mono); color: var(--accent); }
+.sub { display: grid; gap: 0.9rem; margin-top: 0.6rem; }
 
 /* titular */
 .titular { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2.5rem; align-items: center; }
 .titular .texto { display: grid; gap: 1rem; min-width: 0; }
-.titular .bajada { font-size: 1.2rem; color: var(--muted); }
-.mapa { display: grid; gap: 0.6rem; justify-items: center; }
-.mapa svg { width: 11rem; height: auto; max-width: 100%; }
-.mapa .leyenda { display: grid; gap: 0.3rem; font-size: 0.8rem; color: var(--muted); }
+.titular .bajada { font-size: 1.18rem; color: var(--muted); }
+.mapa { display: grid; gap: 0.6rem; justify-items: center; margin: 0; }
+.mapa svg { width: 9.5rem; height: auto; }
+.mapa .leyenda { display: grid; gap: 0.25rem; font-size: 0.78rem; color: var(--muted); }
 .mapa .leyenda span::before {
-  content: ""; display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.4rem;
-  vertical-align: -1px; border-radius: 1px;
+  content: ""; display: inline-block; width: 0.65rem; height: 0.65rem; margin-right: 0.4rem; vertical-align: -1px; border-radius: 1px;
 }
 .l-e01::before { background: var(--accent); }
 .l-serie::before { background: var(--radar-soft); outline: 1px solid var(--radar); }
 
 /* cifras */
-.cifras { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
-.cifra { background: var(--surface); padding: 1rem 1.1rem; display: grid; gap: 0.35rem; align-content: start; }
-.cifra .valor { font: 500 1.7rem/1.1 var(--mono); font-variant-numeric: tabular-nums; }
-.cifra .que { font-size: 0.92rem; color: var(--muted); }
+.cifras { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 6px; }
+.cifra { padding: 1rem 1.1rem; display: grid; gap: 0.35rem; align-content: start; }
+.cifra + .cifra { border-left: 1px solid var(--line); }
+.cifra .valor { font: 500 1.6rem/1.1 var(--mono); font-variant-numeric: tabular-nums; }
+.cifra .que { font-size: 0.9rem; color: var(--muted); }
 
-section { display: grid; gap: 1.1rem; }
-section > header { display: grid; gap: 0.4rem; }
+/* chips de estado */
+.chip {
+  display: inline-block; font: 500 0.68rem/1 var(--mono); letter-spacing: 0.05em; text-transform: uppercase;
+  padding: 0.32rem 0.45rem; border-radius: 3px; white-space: nowrap; text-align: center;
+}
+.hecho { background: var(--accent-soft); color: var(--accent); }
+.curso { background: var(--radar-soft); color: var(--radar); }
+.pendiente { color: var(--muted); outline: 1px dashed var(--line-fuerte); outline-offset: -1px; }
+.confirmar { background: var(--panel); color: var(--muted); }
+.leyenda-estados { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; font-size: 0.85rem; color: var(--muted); }
 
-/* hipótesis */
-.hipotesis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 2rem; }
-.hipotesis div { display: grid; gap: 0.2rem; min-width: 0; border-top: 2px solid var(--line); padding-top: 0.6rem; }
-.hipotesis b { font-family: var(--mono); font-weight: 500; color: var(--accent); }
+.lista { display: grid; gap: 0.6rem; padding: 0; margin: 0; list-style: none; }
+.lista li { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0.9rem; align-items: baseline; }
 
 /* tablas */
-.tabla { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); }
+.tabla { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; }
 table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
-th, td { text-align: left; padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { font: 500 0.75rem/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-tr:last-child td { border-bottom: 0; }
+th, td { text-align: left; padding: 0.65rem 0.9rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { font: 500 0.72rem/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--panel); }
+tbody th { font-weight: 600; }
+tr:last-child td, tr:last-child th { border-bottom: 0; }
 td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .barra { height: 0.5rem; background: var(--accent); border-radius: 1px; min-width: 2px; }
 .barra.radar { background: var(--radar); }
-.nota { font-size: 0.9rem; color: var(--muted); }
 
-/* hallazgo */
-.hallazgo {
-  background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--radar);
-  padding: 1.2rem 1.3rem; display: grid; gap: 0.8rem;
-}
+/* problema */
+.dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.caja { border: 1px solid var(--line); border-radius: 6px; padding: 1rem 1.1rem; display: grid; gap: 0.45rem; align-content: start; min-width: 0; }
+.caja .opciones { font-size: 0.95rem; color: var(--muted); }
+
+/* preguntas e hipótesis */
+.preguntas { display: grid; gap: 0.8rem; margin: 0; }
+.preguntas div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0.9rem; }
+.preguntas dt { font: 500 0.85rem/1.6 var(--mono); color: var(--accent); }
+.preguntas dd { margin: 0; }
+.hipotesis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.hip { border: 1px solid var(--line); border-radius: 6px; padding: 1rem 1.1rem; display: grid; gap: 0.6rem; align-content: start; min-width: 0; }
+.hip b.id { font-family: var(--mono); font-weight: 500; color: var(--accent); }
+.hip dl { margin: 0; display: grid; gap: 0.5rem; font-size: 0.93rem; }
+.hip dt { font: 500 0.68rem/1.2 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.hip dd { margin: 0.15rem 0 0; }
+
+.aparte { border-left: 3px solid var(--line-fuerte); padding: 0.2rem 0 0.2rem 1rem; color: var(--muted); font-size: 0.95rem; }
+.aparte strong { color: var(--fg); }
+
+/* cronograma */
+.gantt { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; }
+.gantt table { font-size: 0.85rem; min-width: 46rem; }
+.gantt th, .gantt td { padding: 0.4rem 0.35rem; border-bottom: 1px solid var(--line); text-align: center; }
+.gantt th:first-child, .gantt td:first-child { text-align: left; padding-left: 0.8rem; white-space: nowrap; }
+.gantt td.h { font-family: var(--mono); text-align: right; padding-right: 0.8rem; }
+.gantt td.c { padding: 0.4rem 1px; }
+.gantt td.c span { display: block; height: 0.9rem; border-radius: 2px; }
+.gantt .e span { background: #b9c0bc; }
+.gantt .p span { background: var(--accent); }
+.gantt .q span { background: #9cc8b9; }
+.gantt .r { background: var(--panel); }
+.gantt tr.grupo td { text-align: left; font-style: italic; color: var(--muted); background: #fff; padding-left: 0.8rem; }
+.muestra { display: inline-block; width: 1.4rem; height: 0.7rem; border-radius: 2px; vertical-align: -1px; margin-right: 0.35rem; }
+
+/* arquitectura */
+.flujo { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 0.6rem; align-items: center; }
+.flujo .col { display: grid; gap: 0.5rem; }
+.nodo { border: 1px solid var(--line-fuerte); border-radius: 6px; padding: 0.55rem 0.7rem; font-size: 0.88rem; background: #fff; }
+.nodo small { display: block; color: var(--muted); font-size: 0.78rem; }
+.nodo.fuerte { border-color: var(--accent); background: var(--accent-soft); }
+.flecha { color: var(--muted); font-family: var(--mono); }
+
+.hallazgo { border: 1px solid var(--line); border-left: 4px solid var(--radar); border-radius: 6px; padding: 1.2rem 1.3rem; display: grid; gap: 0.8rem; }
 .comparacion { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; }
 .comparacion div { display: grid; gap: 0.2rem; }
 .comparacion .valor { font: 500 1.4rem/1 var(--mono); }
 .malo { color: var(--alerta); }
 .bueno { color: var(--accent); }
 
-/* estado */
-.lista { display: grid; gap: 0.55rem; padding: 0; margin: 0; list-style: none; }
-.lista li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.9rem; align-items: baseline; }
-.chip {
-  font: 500 0.72rem/1 var(--mono); letter-spacing: 0.05em; text-transform: uppercase;
-  padding: 0.3rem 0.45rem; border-radius: 3px; text-align: center; white-space: nowrap;
-}
-.hecho { background: var(--accent-soft); color: var(--accent); }
-.curso { background: var(--radar-soft); color: var(--radar); }
-.pendiente { background: transparent; color: var(--muted); outline: 1px dashed var(--line); }
-
-/* calendario */
-.calendario { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border-top: 2px solid var(--fg); }
+.calendario { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 2px solid var(--fg); }
 .calendario div { padding: 0.7rem 0.8rem 0 0; display: grid; gap: 0.25rem; }
 .calendario .cuando { font: 500 0.85rem/1 var(--mono); }
 
-/* decisiones */
-.decisiones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
-.decision { background: var(--surface); border: 1px solid var(--line); padding: 1rem 1.1rem; display: grid; gap: 0.45rem; align-content: start; min-width: 0; }
-.decision .opciones { font-size: 0.95rem; color: var(--muted); }
+ol.refs { margin: 0; padding-left: 1.4rem; display: grid; gap: 0.45rem; font-size: 0.9rem; color: var(--muted); }
+ol.refs i { color: var(--fg); }
 
-pre.mermaid { background: var(--surface); border: 1px solid var(--line); padding: 1rem; overflow-x: auto; margin: 0; }
 footer { border-top: 1px solid var(--line); padding-top: 1rem; display: grid; gap: 0.35rem; color: var(--muted); font-size: 0.9rem; }
 
-@media (max-width: 760px) {
+@media (max-width: 960px) {
+  .marco { grid-template-columns: 1fr; gap: 2rem; }
+  nav.indice { position: static; border-bottom: 1px solid var(--line); padding-bottom: 1rem; }
+  nav.indice ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
   .titular { grid-template-columns: 1fr; }
   .cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hipotesis, .decisiones { grid-template-columns: 1fr; }
+  .cifra:nth-child(3) { border-left: 0; }
+  .cifra:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .dos, .hipotesis, .comparacion { grid-template-columns: 1fr; }
   .calendario { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 1rem; }
-  .comparacion { grid-template-columns: 1fr; }
-  .lista li { grid-template-columns: 1fr; gap: 0.3rem; }
+  .lista li, .preguntas div { grid-template-columns: 1fr; gap: 0.3rem; }
   .lista .chip { justify-self: start; }
+  .flujo { grid-template-columns: 1fr; }
+  .flecha { transform: rotate(90deg); justify-self: center; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .mapa rect.e01 { transition: opacity 0.2s; }
+@media print {
+  nav.indice { display: none; }
+  .marco { grid-template-columns: 1fr; padding: 0; }
+  section { break-inside: avoid-page; }
 }
-body { margin: 0; }
 </style>
 </head>
 <body>
-<main class="pagina">
+<div class="marco">
+
+<nav class="indice" aria-label="Índice">
+  <span class="etiqueta">Contenido</span>
+  <ol>
+    <li><a href="#contexto">Contexto y problema</a></li>
+    <li><a href="#preguntas">Preguntas e hipótesis</a></li>
+    <li><a href="#objetivos">Objetivos</a></li>
+    <li><a href="#alcance">Alcance</a></li>
+    <li><a href="#fases">Fases y cronograma</a></li>
+    <li><a href="#construido">Lo construido</a></li>
+    <li><a href="#resultados">Resultados medidos</a></li>
+    <li><a href="#dea">Comparación con DEA</a></li>
+    <li><a href="#falta">Lo que falta</a></li>
+    <li><a href="#riesgos">Riesgos</a></li>
+    <li><a href="#decisiones">Decisiones</a></li>
+    <li><a href="#exito">Criterios de éxito</a></li>
+    <li><a href="#referencias">Referencias</a></li>
+  </ol>
+  <a class="cubo" href="cubo/">Abrir el cubo (mapa y chat) →</a>
+</nav>
+
+<main class="contenido">
 
   <header class="titular">
     <div class="texto">
-      <span class="etiqueta">Doctorado · Universidad de los Andes · 15 de diciembre de 2026</span>
-      <h1>Cubo de datos tropical para Colombia</h1>
-      <p class="bajada">Estado del proyecto cdcol-fm: un cubo de imágenes satelitales que solo gasta cuando alguien lo usa, y el primer experimento (E01) sobre cuánto se degrada un modelo fundacional global en el trópico nublado.</p>
+      <span class="etiqueta">Plan de investigación y avances · Universidad de los Andes</span>
+      <h1>De CDCol a un cubo de datos cloud-native</h1>
+      <p class="bajada">Representaciones aprendidas y linaje verificable para observación de la Tierra en el trópico colombiano.</p>
+      <p class="nota">Alejandra Rojas Garzón · Plan del primer semestre (2026-II) y estado del proyecto <a href="https://github.com/maarojasga/cdcol-fm">cdcol-fm</a> al 15 de diciembre de 2026.</p>
     </div>
     <figure class="mapa" aria-label="Los 105 bloques de La Macarena; los 15 del E01 en verde">
       <svg id="grilla" viewBox="0 0 70 150" role="img" aria-labelledby="grilla-titulo">
@@ -163,66 +237,197 @@ body { margin: 0; }
       </svg>
       <figcaption class="leyenda">
         <span class="l-e01">15 bloques del E01 (2024)</span>
-        <span class="l-serie">105 bloques, serie 2023–2026 en cálculo</span>
+        <span class="l-serie">105 bloques, serie 2023–2026</span>
         <span class="dato">1 cuadro = 10,24 × 10,24 km</span>
       </figcaption>
     </figure>
   </header>
 
-  <div class="cifras" role="list">
+  <div class="cifras" role="list" aria-label="Resumen en cifras">
     <div class="cifra" role="listitem"><span class="valor">15 × 12</span><span class="que">bloques × meses del E01 con ARD (óptico + radar) en la nube</span></div>
-    <div class="cifra" role="listitem"><span class="valor">82 min</span><span class="que">mediana para un mes de 15 bloques en AWS (medido en 11 meses)</span></div>
-    <div class="cifra" role="listitem"><span class="valor">25,6 MB</span><span class="que">por bloque y mes; guardarlo un año cuesta menos que recalcularlo una vez</span></div>
-    <div class="cifra" role="listitem"><span class="valor">0 USD</span><span class="que">de servidores encendidos en reposo: solo se paga almacenamiento y cálculo usado</span></div>
+    <div class="cifra" role="listitem"><span class="valor">82 min</span><span class="que">mediana para un mes de 15 bloques en AWS (11 meses medidos)</span></div>
+    <div class="cifra" role="listitem"><span class="valor">13 / 14</span><span class="que">capas idénticas píxel a píxel al reconstruir un bloque-mes (H4)</span></div>
+    <div class="cifra" role="listitem"><span class="valor">0 USD</span><span class="que">de servidores encendidos en reposo; solo almacenamiento y cálculo usado</span></div>
   </div>
 
-  <section>
-    <header>
-      <span class="etiqueta">La pregunta de investigación</span>
-      <h2>Qué se pone a prueba</h2>
-    </header>
-    <div class="hipotesis">
-      <div><b>H1 · degradación</b><p>En el estrato más nublado, una sonda lineal sobre Galileo-tiny congelado rinde menos que un bosque aleatorio local entrenado con el mismo ARD.</p></div>
-      <div><b>H2 · la nube lo explica</b><p>La brecha es mayor en el estrato nublado que en el despejado. H2c lo vuelve causal: se vacían meses ópticos en los mismos píxeles.</p></div>
-      <div><b>H3 · costo</b><p>Un cubo perezoso (calcula solo lo pedido, guarda lo calculado) cuesta centavos en reposo frente a precalcular todo el país.</p></div>
-      <div><b>H4 · reproducibilidad</b><p>Un producto se puede borrar y reconstruir con la misma identidad a partir de una huella pequeña (manifiesto + radar compactado).</p></div>
+  <p class="leyenda-estados"><span>Estados en esta página:</span>
+    <span class="chip hecho">Hecho</span><span class="chip curso">En curso</span><span class="chip pendiente">Pendiente</span><span class="chip confirmar">Por confirmar</span>
+    <span>“Por confirmar”: trabajo que no está en el repositorio y falta registrar aquí.</span>
+  </p>
+
+  <!-- 1 -->
+  <section id="contexto">
+    <header><span class="num">01</span><h2>Contexto y problema</h2></header>
+    <p>CDCol (Cubo de Datos de Colombia) fue una de las primeras implementaciones nacionales de <i>Open Data Cube</i> en el mundo. La desarrolló la Universidad de los Andes con el IDEAM y operó desde diciembre de 2016 [1]. Pasó de un servidor único a un modelo distribuido en la nube [2] y desde el inicio incorporó dos elementos poco frecuentes: <strong>trazabilidad (linaje) de cada producto derivado</strong> y un <strong>motor de algoritmos conectables</strong>.</p>
+    <p>Hoy CDCol no opera como servicio. La hipótesis de trabajo es que su discontinuación no obedece sobre todo a deuda técnica, sino a dos factores estructurales:</p>
+    <div class="dos">
+      <div class="caja"><h3>1 · Costo marginal alto por pregunta nueva</h3><p class="opciones">Cada caso de uso nuevo exigía ingestar colecciones, redefinir decisiones de ARD y desarrollar y validar algoritmos. El uso se concentró en el mandato del financiador (bosques y carbono) y la base de usuarios fue limitada.</p></div>
+      <div class="caja"><h3>2 · Costo fijo desacoplado del uso</h3><p class="opciones">Un índice relacional persistente y cómputo aprovisionado cuestan aunque nadie consulte. Esto hace a la plataforma vulnerable al fin de un proyecto o a un cambio de prioridades.</p></div>
     </div>
-    <p class="nota">Criterio fijado antes de ver datos: exactitud balanceada con 100 etiquetas por clase, margen de 2 puntos, IC 95 % por bootstrap que remuestrea bloques.</p>
   </section>
 
-  <section>
-    <header>
-      <span class="etiqueta">Lo construido</span>
-      <h2>Arquitectura en funcionamiento</h2>
-      <p>Todo corre en AWS (Oregón, junto a los datos de Sentinel-2). Nada queda encendido: Batch, Lambda y Cognito no cobran sin uso.</p>
-    </header>
-<pre class="mermaid">
-flowchart LR
-  S2["Sentinel-2 L2A<br/>Earth Search"] --> B
-  S1["Sentinel-1 GRD<br/>bucket abierto de AWS"] --> B
-  DEM["Copernicus DEM<br/>GLO-30"] --> B
-  B["AWS Batch · Fargate Spot<br/>cdcol ard-mes"] --> S3[("S3: ARD por bloque y mes<br/>Glacier a los 30 días")]
-  S3 --> L["Lambda: API y chat<br/>(Claude con herramientas)"]
-  L --> P["Página con mapa<br/>CloudFront + Cognito"]
-  P -- "pedido de un área" --> B
-</pre>
+  <!-- 2 -->
+  <section id="preguntas">
+    <header><span class="num">02</span><h2>Preguntas e hipótesis</h2></header>
+    <dl class="preguntas">
+      <div><dt>PI-1 · principal</dt><dd>¿En qué medida las representaciones de modelos fundacionales de observación de la Tierra transfieren a condiciones tropicales colombianas (nubosidad persistente, relieve andino, minifundio) y cuánto reducen el costo de etiquetado frente a líneas base espectrales?</dd></div>
+      <div><dt>PI-2</dt><dd>¿Puede preservarse linaje verificable y reproducibilidad de productos derivados en una arquitectura cloud-native sin estado, sin base de datos relacional persistente?</dd></div>
+      <div><dt>PI-3</dt><dd>¿Cómo cambia el costo de operación en reposo de un cubo nacional al pasar de recursos aprovisionados a almacenamiento de objetos y cómputo bajo demanda?</dd></div>
+    </dl>
+
+    <div class="sub">
+      <h3>Hipótesis falsables y cómo se miden hoy</h3>
+      <p class="nota">Cada hipótesis puede resultar falsa y aun así dar un resultado útil. La línea “En el E01” es la versión operativa pre-registrada.</p>
+      <div class="hipotesis">
+        <div class="hip"><b class="id">H1 · degradación en el trópico</b>
+          <p>Las representaciones de modelos fundacionales globales pierden desempeño de forma significativa en predios &lt; 5 ha y bajo nubosidad persistente frente a lo reportado en latitudes medias.</p>
+          <dl><div><dt>Se refuta si</dt><dd>La brecha no es estadísticamente significativa.</dd></div>
+              <div><dt>En el E01</dt><dd>En el estrato más nublado, una sonda lineal sobre Galileo-tiny congelado rinde menos que un bosque aleatorio local con el mismo ARD.</dd></div></dl></div>
+        <div class="hip"><b class="id">H2 · eficiencia de etiquetas</b>
+          <p>Un clasificador ligero sobre representaciones aprendidas alcanza un desempeño comparable a una línea base supervisada con al menos un orden de magnitud menos de etiquetas.</p>
+          <dl><div><dt>Se refuta si</dt><dd>La curva de aprendizaje no muestra esa ventaja.</dd></div>
+              <div><dt>En el E01</dt><dd>La brecha es mayor en el estrato nublado que en el despejado; H2c la vuelve causal vaciando meses ópticos en los mismos píxeles.</dd></div></dl></div>
+        <div class="hip"><b class="id">H3 · costo en reposo</b>
+          <p>El costo de operación en reposo de una arquitectura sin estado es al menos un orden de magnitud menor que el de la arquitectura original.</p>
+          <dl><div><dt>Se refuta si</dt><dd>La diferencia es marginal o se traslada al costo por consulta.</dd></div>
+              <div><dt>Hoy</dt><dd>Cubo “perezoso”: calcula solo lo pedido y guarda lo calculado. 0 USD de servidores en reposo.</dd></div></dl></div>
+        <div class="hip"><b class="id">H4 · reproducibilidad</b>
+          <p>Es posible reproducir productos históricos tras reprocesar los insumos aguas arriba, conservando identidad verificable del resultado.</p>
+          <dl><div><dt>Se refuta si</dt><dd>La tasa de reproducibilidad cae por debajo del umbral definido.</dd></div>
+              <div><dt>Hoy</dt><dd>Un producto se borra y se reconstruye desde una huella de 3,4 MB (manifiesto + radar compactado).</dd></div></dl></div>
+      </div>
+      <p class="aparte"><strong>Criterio pre-registrado del E01:</strong> exactitud balanceada con 100 etiquetas por clase, margen de 2 puntos, IC 95 % por bootstrap que remuestrea bloques. <strong>Sobre H1:</strong> un resultado negativo (los modelos globales sí funcionan en Colombia) también sirve: el esfuerzo nacional iría a la capa de acceso y linaje, no al reentrenamiento.</p>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section id="objetivos">
+    <header><span class="num">03</span><h2>Objetivos</h2></header>
+    <p><strong>General.</strong> Formular y sustentar, con evidencia empírica preliminar, una propuesta para llevar CDCol a una arquitectura cloud-native que incorpore representaciones aprendidas como capa consultable y preserve el linaje verificable de los productos derivados.</p>
     <ul class="lista">
-      <li><span class="chip hecho">Hecho</span><span>Cálculo bajo demanda del ARD mensual (óptico, radar corregido por relieve y capas de calidad) en la grilla nacional EPSG:9377, con linaje de cada escena y commit.</span></li>
-      <li><span class="chip hecho">Hecho</span><span>Página con mapa: dibujar un área en cualquier parte de Colombia, ver lo calculado, pedir lo que falta (con costo estimado) y preguntar a un asistente que responde solo con cifras consultadas a los datos.</span></li>
-      <li><span class="chip hecho">Hecho</span><span>Almacenamiento por temperatura: lo reciente en S3, lo viejo en Glacier, lo publicado en una copia que nunca expira.</span></li>
-      <li><span class="chip curso">En curso</span><span>Serie completa de La Macarena: 105 bloques × 47 meses (enero 2023 a noviembre 2026), unos 14–16 h de cálculo y ~15 USD estimados.</span></li>
+      <li><span class="chip confirmar">Por confirmar</span><span>Reconstruir la arquitectura, el alcance funcional real y las causas de discontinuación de CDCol.</span></li>
+      <li><span class="chip confirmar">Por confirmar</span><span>Consolidar el estado del arte (cubos cloud-native, ARD tropical, modelos fundacionales) con un protocolo explícito y replicable.</span></li>
+      <li><span class="chip confirmar">Por confirmar</span><span>Caracterizar la demanda de actores institucionales y sectoriales e identificar casos de uso no resueltos.</span></li>
+      <li><span class="chip curso">En curso</span><span>Ejecutar una prueba de concepto acotada que valide la capa de representaciones y el mecanismo de linaje. Linaje y costos medidos; faltan los embeddings.</span></li>
+      <li><span class="chip confirmar">Por confirmar</span><span>Redactar y sustentar la propuesta formal con diseño experimental, métricas y cronograma.</span></li>
     </ul>
   </section>
 
-  <section>
+  <!-- 4 -->
+  <section id="alcance">
+    <header><span class="num">04</span><h2>Alcance del semestre</h2></header>
+    <div class="dos">
+      <div class="caja"><span class="etiqueta">Sí incluye</span><p class="opciones">Arqueología técnica de CDCol, revisión de literatura con protocolo, entrevistas semiestructuradas, prueba de concepto en un área piloto acotada, propuesta formal escrita.</p></div>
+      <div class="caja"><span class="etiqueta">No incluye</span><p class="opciones">Plataforma en producción, interfaz pulida, ingesta del territorio nacional completo, evaluación exhaustiva multi-modelo, despliegue institucional.</p></div>
+    </div>
+    <p class="aparte"><strong>Criterio de corte:</strong> si una actividad no alimenta directamente una de las cuatro hipótesis o la propuesta escrita, se pospone.</p>
+  </section>
+
+  <!-- 5 -->
+  <section id="fases">
     <header>
-      <span class="etiqueta">Resultados medidos</span>
-      <h2>Dónde se va el tiempo</h2>
+      <span class="num">05</span><h2>Fases y cronograma</h2>
+      <p>Semestre 2026-II: 3 de agosto a 28 de noviembre, receso del 28 de septiembre al 3 de octubre. A 20 h por semana son 320 h: 100 h ejecutadas en las semanas 1 a 5 y 220 h planeadas desde el 7 de septiembre.</p>
+    </header>
+    <div class="tabla">
+      <table>
+        <thead><tr><th>Fase</th><th>Horas</th><th>Producto</th><th>Estado</th></tr></thead>
+        <tbody>
+          <tr><th>Semanas 1–5 · exploración</th><td class="num">100</td><td>Análisis del repositorio de CDCol (40 h), prueba de concepto exploratoria con Sentinel (35 h), bibliografía inicial (25 h).</td><td><span class="chip hecho">Hecho</span></td></tr>
+          <tr><th>F0 · Cierre de la arqueología</th><td class="num">15</td><td>Informe técnico: reconstrucción arquitectónica, casos de uso soportados, hipótesis sobre la discontinuación (incluye entrevistas al equipo original).</td><td><span class="chip confirmar">Por confirmar</span></td></tr>
+          <tr><th>F1 · Revisión con protocolo</th><td class="num">60</td><td>Protocolo, matriz de extracción y borrador del estado del arte con la brecha argumentada.</td><td><span class="chip confirmar">Por confirmar</span></td></tr>
+          <tr><th>F2 · Discovery de actores</th><td class="num">35</td><td>10–12 entrevistas; matriz caso de uso × dato × barrera; 2–3 casos priorizados. Requiere aval ético.</td><td><span class="chip confirmar">Por confirmar</span></td></tr>
+          <tr><th>F3 · Prueba de concepto evaluativa</th><td class="num">65</td><td>Código reproducible, experimentos y resultados preliminares con intervalos de confianza.</td><td><span class="chip curso">En curso</span></td></tr>
+          <tr><th>F4 · Propuesta y sustentación</th><td class="num">35</td><td>Documento formal y ensayo de la defensa.</td><td><span class="chip confirmar">Por confirmar</span></td></tr>
+          <tr><th>Reserva</th><td class="num">10</td><td>Trámites, retrasos en entrevistas y reprocesos.</td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="gantt" aria-label="Cronograma por semana">
+      <table id="gantt"></table>
+    </div>
+    <p class="nota">
+      <span class="muestra" style="background:#b9c0bc"></span>ejecutado
+      &nbsp; <span class="muestra" style="background:var(--accent)"></span>dedicación principal
+      &nbsp; <span class="muestra" style="background:#9cc8b9"></span>parcial
+      &nbsp; <span class="muestra" style="background:var(--panel);outline:1px solid var(--line)"></span>R = receso.
+      Sustentación en exámenes finales (30 nov – 5 dic).
+    </p>
+
+    <div class="sub">
+      <h3>Hitos de control</h3>
+      <div class="tabla">
+        <table>
+          <thead><tr><th>Sem.</th><th>Fecha</th><th>Hito</th><th>Criterio de aceptación</th><th>Estado</th></tr></thead>
+          <tbody>
+            <tr><td class="num">6</td><td class="num">11 sep</td><td>Aval ético radicado y protocolo de revisión registrado</td><td>Cadenas calibradas contra el conjunto semilla</td><td><span class="chip confirmar">Por confirmar</span></td></tr>
+            <tr><td class="num">7</td><td class="num">18 sep</td><td>Informe de arqueología de CDCol</td><td>Casos de uso soportados con evidencia de código y entrevistas</td><td><span class="chip confirmar">Por confirmar</span></td></tr>
+            <tr><td class="num">11</td><td class="num">16 oct</td><td>Borrador de estado del arte</td><td>Brecha argumentada con literatura</td><td><span class="chip confirmar">Por confirmar</span></td></tr>
+            <tr><td class="num">13</td><td class="num">30 oct</td><td>Casos de uso priorizados</td><td>Al menos dos con barrera documentada</td><td><span class="chip confirmar">Por confirmar</span></td></tr>
+            <tr><td class="num">15</td><td class="num">13 nov</td><td>Resultados preliminares de la PoC</td><td>Métricas con contrafactual y código reproducible</td><td><span class="chip curso">Parcial</span></td></tr>
+            <tr><td class="num">17</td><td class="num">27 nov</td><td>Propuesta escrita entregada</td><td>Diseño experimental completo</td><td><span class="chip confirmar">Por confirmar</span></td></tr>
+            <tr><td class="num">—</td><td class="num">30 nov–5 dic</td><td>Sustentación</td><td>Defensa ante las objeciones anticipadas</td><td><span class="chip confirmar">Por confirmar</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="aparte"><strong>Ajuste al cronograma.</strong> La espina dorsal de datos y la línea base estuvieron a tiempo; la capa de representaciones quedó en la decisión del modelo base. El hito de la semana 15 se cumplió con costos y reproducibilidad medidos, pero sin el veredicto de H1 y H2, que pasa a ser el primer entregable de 2027.</p>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section id="construido">
+    <header>
+      <span class="num">06</span><h2>Lo construido</h2>
+      <p>Todo corre en AWS (Oregón, junto a los datos de Sentinel-2) y nada queda encendido: Batch, Lambda y Cognito no cobran sin uso. El código y las decisiones de arquitectura (<span class="dato">docs/adr/</span>) están en <a href="https://github.com/maarojasga/cdcol-fm">maarojasga/cdcol-fm</a>.</p>
+    </header>
+    <div class="flujo" role="img" aria-label="Fuentes abiertas alimentan AWS Batch, que escribe el ARD en S3; Lambda sirve la API y el chat a la página, que pide nuevas áreas a Batch">
+      <div class="col">
+        <div class="nodo">Sentinel-2 L2A<small>Earth Search, lectura parcial</small></div>
+        <div class="nodo">Sentinel-1 GRD<small>bucket abierto de AWS</small></div>
+        <div class="nodo">Copernicus DEM<small>GLO-30</small></div>
+      </div>
+      <span class="flecha">→</span>
+      <div class="col">
+        <div class="nodo fuerte">AWS Batch · Fargate Spot<small>cdcol ard-mes, bajo demanda</small></div>
+        <div class="nodo">S3: ARD por bloque y mes<small>Glacier a los 30 días; con linaje STAC</small></div>
+      </div>
+      <span class="flecha">→</span>
+      <div class="col">
+        <div class="nodo">Lambda: API y chat<small>Claude con herramientas sobre los datos</small></div>
+        <div class="nodo fuerte">Página con mapa<small>CloudFront + Cognito; pide áreas nuevas a Batch</small></div>
+      </div>
+    </div>
+
+    <div class="tabla">
+      <table>
+        <thead><tr><th>Componente</th><th>Qué hay</th><th>Alimenta</th><th>Estado</th></tr></thead>
+        <tbody>
+          <tr><th>Espina dorsal de datos</th><td>Búsqueda en catálogos STAC públicos y carga con <span class="dato">odc-stac</span>, sin índice relacional. Radar corregido por relieve dentro del cubo (<span class="dato">sarsen</span>, aplanamiento gamma). Grilla nacional EPSG:9377 a 10 m.</td><td>PI-2, PI-3</td><td><span class="chip hecho">Hecho</span></td></tr>
+          <tr><th>ARD mensual con incertidumbre</th><td>Mediana mensual de 10 bandas S2 y VV/VH en dB, con cinco bandas de incertidumbre: observaciones válidas, días desde la última vista clara (ventana fija de 6 meses), fracción nublada, pasos de radar y dispersión.</td><td>H1</td><td><span class="chip hecho">Hecho</span></td></tr>
+          <tr><th>Zona piloto</th><td>Serranía de La Macarena (Meta): 105 bloques de 10,24 km; 15 elegidos por regla fija (bloques enteros, 15–85 % de bosque según WorldCover, cinco franjas sur–norte).</td><td>H1, H2</td><td><span class="chip hecho">Hecho</span></td></tr>
+          <tr><th>Linaje</th><td>Cada mes lleva un ítem STAC con las escenas S1 y S2, las teselas del DEM, el commit y el sha256 de cada archivo; cada zona tiene un manifiesto para archivarla y reconstruirla (ADR 0001 y 0003).</td><td>H4, PI-2</td><td><span class="chip hecho">Hecho</span></td></tr>
+          <tr><th>Cálculo bajo demanda</th><td>Dibujar un área en cualquier parte de Colombia, ver lo calculado y pedir lo que falta con costo estimado (ADR 0005).</td><td>H3, PI-3</td><td><span class="chip hecho">Hecho</span></td></tr>
+          <tr><th>Página con mapa y chat</th><td>Un asistente responde solo con cifras consultadas a los datos y muestra qué consultas hizo.</td><td>Uso</td><td><span class="chip hecho">Hecho</span></td></tr>
+          <tr><th>Almacenamiento por temperatura</th><td>Lo reciente en S3, lo viejo en Glacier, lo publicado en una copia que nunca expira.</td><td>H3</td><td><span class="chip hecho">Hecho</span></td></tr>
+          <tr><th>Experimento E01</th><td>Pre-registrado: bosque/no bosque en La Macarena 2024; bosque aleatorio sobre el ARD frente a sonda lineal sobre embeddings; estratos por nubosidad; validación cruzada por bloques.</td><td>H1, H2</td><td><span class="chip curso">En curso</span></td></tr>
+          <tr><th>Modelo base</th><td>Galileo-tiny [16] por recibir la serie mensual S1+S2 con las mismas bandas del cubo; AlphaEarth [12] como línea base externa; TerraMind [17] como alternativa (ADR 0004).</td><td>PI-1</td><td><span class="chip hecho">Decidido</span></td></tr>
+          <tr><th>Serie completa de La Macarena</th><td>105 bloques × 47 meses (enero 2023 a noviembre 2026), unas 14–16 h de cálculo y ~15 USD estimados.</td><td>H3</td><td><span class="chip curso">En curso</span></td></tr>
+          <tr><th>Operación</th><td>Imagen Docker, integración continua con lint, tipado estricto y pruebas automáticas; repositorio público.</td><td>PI-3</td><td><span class="chip hecho">Hecho</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 7 -->
+  <section id="resultados">
+    <header>
+      <span class="num">07</span><h2>Resultados medidos</h2>
       <p>Mediana de 11 meses del E01 (15 bloques, 4 vCPU y 16 GB por trabajo). Los meses corren en paralelo, así que un año tarda lo que el mes más lento.</p>
     </header>
     <div class="tabla">
       <table>
-        <thead><tr><th>Etapa</th><th>Mediana</th><th>Rango</th><th style="width:40%">Proporción</th></tr></thead>
+        <thead><tr><th>Etapa</th><th>Mediana</th><th>Rango</th><th style="width:36%">Proporción</th></tr></thead>
         <tbody>
           <tr><td>Descarga del radar (Sentinel-1)</td><td class="num">2,5 min</td><td class="num">2–3 min</td><td><div class="barra radar" style="width:3%"></div></td></tr>
           <tr><td>Corrección del radar por relieve</td><td class="num">59 min</td><td class="num">37–81 min</td><td><div class="barra radar" style="width:72%"></div></td></tr>
@@ -231,49 +436,80 @@ flowchart LR
         </tbody>
       </table>
     </div>
-    <p class="nota">Tres cuartos del tiempo son la corrección del radar: es la palanca principal de costo. Cada trabajo usa 1,4–2 GB de memoria de los 16 asignados. La página publicada responde con mediana de 2,1 s.</p>
+    <p class="nota">Tres cuartos del tiempo son la corrección del radar: es la palanca principal de costo. Cada trabajo usa 1,4–2 GB de memoria de los 16 asignados. La página responde con mediana de 2,1 s.</p>
 
     <div class="tabla">
       <table>
         <thead><tr><th>Prueba</th><th>Resultado</th></tr></thead>
         <tbody>
-          <tr><td>Reconstruir el óptico de un bloque-mes (H4)</td><td>Mismas 85 escenas; <b>13 de 14 capas idénticas píxel a píxel</b>; la restante difiere 3,6 × 10⁻⁷ (redondeo). Tarda 5 min contra 55 min de cálculo completo.</td></tr>
-          <tr><td>Huella para revivir un producto</td><td class="num">3,4 MB contra 25,6 MB (radar compactado con error ≤ 0,005 dB)</td></tr>
-          <tr><td>Radar del bucket de AWS contra Copernicus</td><td>La misma escena, idéntica byte a byte; sin el límite de descargas de Copernicus.</td></tr>
+          <tr><td>Reconstruir el óptico de un bloque-mes (H4)</td><td>Mismas 85 escenas; <b>13 de 14 capas idénticas píxel a píxel</b>; la restante difiere 3,6 × 10⁻⁷ (redondeo). 5 min contra 55 min de cálculo completo.</td></tr>
+          <tr><td>Huella para revivir un producto</td><td class="num">3,4 MB contra 25,6 MB (radar compactado, error ≤ 0,005 dB)</td></tr>
+          <tr><td>Radar del bucket de AWS contra Copernicus</td><td>La misma escena, idéntica byte a byte, sin el límite de descargas de Copernicus.</td></tr>
           <tr><td>Desfase de +1000 de Sentinel-2</td><td>Corregido y verificado (rojo sobre bosque ≈ 300, no &gt; 1000).</td></tr>
         </tbody>
       </table>
     </div>
-  </section>
 
-  <section>
-    <header>
-      <span class="etiqueta">Hallazgo</span>
-      <h2>Un error en el radar, encontrado antes de correr el E01</h2>
-    </header>
     <div class="hallazgo">
-      <p>Al comparar nuestro radar con el producto RTC de la NASA (OPERA) y con el NDVI del mismo mes, los niveles coincidían pero los lugares no. La causa: la librería de corrección escribe con el sur arriba y el pipeline pegaba cada ventana de 2048 px como si fuera al revés. Se corrigió, se agregó una verificación que falla si una ventana no calza, y se recalculó el radar del E01.</p>
+      <span class="etiqueta">Hallazgo</span>
+      <h3>Un error en el radar, encontrado antes de correr el E01</h3>
+      <p>Al comparar nuestro radar con el RTC de la NASA (OPERA) y con el NDVI del mismo mes, los niveles coincidían pero los lugares no. La librería de corrección escribe con el sur arriba y el pipeline pegaba cada ventana de 2048 px al revés. Se corrigió, se agregó una verificación que falla si una ventana no calza y se recalculó el radar del E01.</p>
       <div class="comparacion">
         <div><span class="etiqueta">VH contra NDVI, antes</span><span class="valor malo">0,13</span></div>
         <div><span class="etiqueta">VH contra NDVI, corregido</span><span class="valor bueno">0,62</span></div>
         <div><span class="etiqueta">Referencia OPERA</span><span class="valor">0,67</span></div>
       </div>
-      <p class="nota">Una escena sobre el bloque x479_y182, correlación a 90 m. Ningún resultado del E01 existía; queda documentado como corrección de un error, no como cambio de diseño.</p>
+      <p class="nota">Una escena sobre el bloque x479_y182, correlación a 90 m. Ningún resultado del E01 existía todavía; queda documentado como corrección de un error, no como cambio de diseño.</p>
+    </div>
+
+    <div class="sub">
+      <h3>Lecciones técnicas</h3>
+      <ul class="puntos">
+        <li><strong>El radar ya corregido de terceros no basta en el trópico.</strong> El Sentinel-1 RTC de Planetary Computer traía 4 de las 7 pasadas de enero a marzo de 2024 en la zona; faltaban justo las de los meses más nublados. Por eso la corrección se hace dentro del cubo.</li>
+        <li><strong>El costo está en el radar, no en el óptico.</strong> Sentinel-2 se lee por partes sin descargarlo; Sentinel-1 exige bajar cada escena (1–2 GB) y corregirla. Correr cada ventana en un proceso aparte bajó la memoria de ~10 GB a 1,7 GB.</li>
+        <li><strong>La incertidumbre debe ser consistente para ser comparable.</strong> “Días desde la última vista clara” cambiaba según se calculara la zona entera o mes a mes; se fijó una ventana de 6 meses para que los estratos no dependan de cómo se corrió el cubo.</li>
+      </ul>
     </div>
   </section>
 
-  <section>
+  <!-- 8 -->
+  <section id="dea">
     <header>
-      <span class="etiqueta">E01 · La Macarena, 2024</span>
-      <h2>Qué falta para correr el experimento</h2>
+      <span class="num">08</span><h2>Comparación con Digital Earth Australia</h2>
+      <p>DEA es el cubo nacional del que nació Open Data Cube y hoy publica su archivo en AWS. Sirve para ver qué parte del problema ya está resuelta.</p>
     </header>
+    <div class="tabla">
+      <table>
+        <thead><tr><th></th><th>DEA</th><th>cdcol-fm</th></tr></thead>
+        <tbody>
+          <tr><th>Cobertura</th><td>Australia.</td><td>Colombia (piloto en La Macarena); otros países por configuración.</td></tr>
+          <tr><th>Almacenamiento</th><td>Archivo propio en S3 (Sídney), COG, acceso público.</td><td>No guarda imágenes fuente: las lee de catálogos abiertos. Solo guarda productos derivados.</td></tr>
+          <tr><th>Catálogo</th><td>STAC propio; carga con <span class="dato">odc-stac</span>.</td><td>Mismo patrón sobre catálogos públicos que cubren Colombia.</td></tr>
+          <tr><th>Óptico</th><td>Landsat y Sentinel-2 NBART: corrección atmosférica, BRDF y <b>de relieve</b>.</td><td>Sentinel-2 L2A (Sen2Cor), <b>sin</b> corrección de iluminación por relieve.</td></tr>
+          <tr><th>Radar</th><td>No es parte del producto de reflectancia.</td><td>Sentinel-1 corregido por relieve e integrado en el mismo producto mensual.</td></tr>
+          <tr><th>Calidad por píxel</th><td>Por escena: nubes, sombra de relieve, ángulos.</td><td>Resumida por mes en cinco bandas de incertidumbre.</td></tr>
+          <tr><th>Unidad de análisis</th><td>Escena.</td><td>Compuesto mensual en la grilla nacional.</td></tr>
+          <tr><th>Latencia</th><td>Near Real Time en &lt; 48 h.</td><td>No es objetivo: cálculo por lotes y bajo demanda.</td></tr>
+          <tr><th>Financiación</th><td>Programa gubernamental permanente.</td><td>Fuentes abiertas; costo en reposo cercano a cero (H3).</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><strong>Qué implica.</strong> Leer sin descargar (STAC, COG, <span class="dato">odc-stac</span>) ya está resuelto y cdcol-fm lo usa tal cual (ADR 0002); la contribución no puede estar ahí. Lo que DEA no ofrece para Colombia es (i) un producto pensado para nubosidad persistente, con el mes y su incertidumbre como unidad, (ii) radar corregido e integrado al óptico y (iii) la evaluación de modelos fundacionales en esas condiciones.</p>
+    <p class="aparte"><strong>Dos ideas para adoptar:</strong> corrección óptica por relieve (hoy una ladera en sombra puede leerse como cambio de cobertura; limitación declarada del E01) y la sombra de relieve como sexta banda de incertidumbre.</p>
+  </section>
+
+  <!-- 9 -->
+  <section id="falta">
+    <header><span class="num">09</span><h2>Lo que falta para el E01</h2></header>
     <ul class="lista">
-      <li><span class="chip hecho">Hecho</span><span>Pre-registro: bloques fijados por regla (15 de 65 elegibles, de sur a norte), AlphaEarth como línea base externa, nube simulada nivel 1, Galileo-tiny solo.</span></li>
+      <li><span class="chip hecho">Hecho</span><span>Pre-registro: 15 de 65 bloques elegibles fijados por regla, AlphaEarth como línea base externa, nube simulada nivel 1, Galileo-tiny solo.</span></li>
       <li><span class="chip hecho">Hecho</span><span>Estratos de nubosidad fijados antes de cargar la referencia: <span class="dato">29</span> y <span class="dato">40</span> observaciones limpias al año, sobre 15 728 640 píxeles.</span></li>
-      <li><span class="chip hecho">Hecho</span><span>ARD 2024 con el desfase corregido; radar recalculado tras el arreglo (el último mes termina con la serie en curso).</span></li>
-      <li><span class="chip pendiente">Pendiente</span><span>Referencia MapBiomas Colombia 2024 y 300 puntos fotointerpretados.</span></li>
-      <li><span class="chip pendiente">Pendiente</span><span>Factibilidad de Galileo-tiny en CPU y comando para calcular sus embeddings.</span></li>
+      <li><span class="chip hecho">Hecho</span><span>ARD 2024 con el desfase corregido; radar recalculado tras el arreglo.</span></li>
+      <li><span class="chip pendiente">Pendiente</span><span>Referencia MapBiomas Colombia 2024 (confirmar códigos de bosque) y ~300 puntos fotointerpretados como verdad independiente.</span></li>
+      <li><span class="chip pendiente">Pendiente</span><span>Factibilidad de Galileo-tiny en CPU y comando <span class="dato">cdcol embeber</span> para los 15 bloques.</span></li>
       <li><span class="chip pendiente">Pendiente</span><span>Exportar AlphaEarth 2024 e implementar el vaciado de meses (H2c).</span></li>
+      <li><span class="chip pendiente">Pendiente</span><span>Medir la tasa de reproducibilidad con <span class="dato">archivar</span>, <span class="dato">reconstruir</span> y <span class="dato">verificar-linaje</span> sobre más productos (H4).</span></li>
+      <li><span class="chip pendiente">Pendiente</span><span>Documentar formalmente el costo en reposo y por consulta con los tiempos ya medidos (H3); probar el índice ODC desde STAC; llenar <span class="dato">notebooks/</span>.</span></li>
     </ul>
     <div class="calendario">
       <div><span class="cuando">Dic 2026</span><span>Referencia y puntos</span></div>
@@ -283,24 +519,77 @@ flowchart LR
     </div>
   </section>
 
-  <section>
-    <header>
-      <span class="etiqueta">Para conversar</span>
-      <h2>Decisiones que necesito tomar con usted</h2>
-    </header>
-    <div class="decisiones">
-      <div class="decision"><h3>Dónde publicar el E01</h3><p class="opciones">Revista o congreso para un envío en junio de 2027.</p></div>
-      <div class="decision"><h3>Radar propio u OPERA</h3><p class="opciones">El nuestro a 10 m es el del pre-registro; OPERA (30 m) es gratis y ya corregido. Propuesta: medir cuánto cambia la exactitud con radar a 10, 20 y 30 m. Si no cambia, es un argumento para H3.</p></div>
-      <div class="decision"><h3>Criterio de "misma identidad" (H4)</h3><p class="opciones">Propuesta: bit a bit en capas enteras; diferencia relativa ≤ 10⁻⁶ en capas con decimales.</p></div>
-      <div class="decision"><h3>Alcance</h3><p class="opciones">Foco en Colombia. Un mes de todo el país costaría ~70–90 USD (estimado); un ejercicio en Lima (Perú) quedó en pausa.</p></div>
+  <!-- 10 -->
+  <section id="riesgos">
+    <header><span class="num">10</span><h2>Riesgos y mitigaciones</h2></header>
+    <div class="tabla">
+      <table>
+        <thead><tr><th style="width:38%">Riesgo</th><th>Mitigación</th></tr></thead>
+        <tbody>
+          <tr><td>La comunidad de Open Data Cube resuelve la modernización cloud-native y le resta novedad.</td><td>Situar la contribución en el linaje verificable sin estado y en la evaluación tropical, no en la plomería. Monitoreo trimestral del ecosistema.</td></tr>
+          <tr><td>Artefactos de CDCol incompletos o inaccesibles.</td><td>Entrevistas al equipo original y literatura publicada; declarar los vacíos en vez de rellenarlos.</td></tr>
+          <tr><td>Sin datos de referencia etiquetados de calidad para H1 y H2.</td><td>MapBiomas Colombia más ~300 puntos fotointerpretados con protocolo de calidad.</td></tr>
+          <tr><td>Costos de cómputo y almacenamiento mayores a lo previsto.</td><td>Área piloto reducida, datos abiertos, créditos académicos; el costo real es un dato del estudio (H3).</td></tr>
+          <tr><td>Expansión del alcance hacia producto.</td><td>Criterio de corte declarado; revisión de alcance en cada hito.</td></tr>
+          <tr><td>Demoras en el aval ético o en los entrevistados.</td><td>Radicar en la semana 6, sobre-reclutar, usar la reserva; como contingencia, adelantar F3 y mover F2 después del receso.</td></tr>
+        </tbody>
+      </table>
     </div>
   </section>
 
+  <!-- 11 -->
+  <section id="decisiones">
+    <header><span class="num">11</span><h2>Decisiones para conversar</h2></header>
+    <div class="dos">
+      <div class="caja"><h3>Dónde publicar el E01</h3><p class="opciones">Revista o congreso para un envío en junio de 2027.</p></div>
+      <div class="caja"><h3>Radar propio u OPERA</h3><p class="opciones">El nuestro a 10 m es el del pre-registro; OPERA (30 m) es gratis y ya corregido. Propuesta: medir cuánto cambia la exactitud con radar a 10, 20 y 30 m. Si no cambia, es un argumento para H3.</p></div>
+      <div class="caja"><h3>Criterio de “misma identidad” (H4)</h3><p class="opciones">Propuesta: bit a bit en capas enteras; diferencia relativa ≤ 10⁻⁶ en capas con decimales.</p></div>
+      <div class="caja"><h3>Alcance</h3><p class="opciones">Foco en Colombia. Un mes de todo el país costaría ~70–90 USD (estimado); un ejercicio en Lima quedó en pausa.</p></div>
+    </div>
+  </section>
+
+  <!-- 12 -->
+  <section id="exito">
+    <header><span class="num">12</span><h2>Criterios de éxito del semestre</h2></header>
+    <ul class="lista">
+      <li><span class="chip confirmar">Por confirmar</span><span>Evidencia documentada sobre qué fue CDCol y por qué dejó de operar.</span></li>
+      <li><span class="chip confirmar">Por confirmar</span><span>Una brecha de investigación argumentada con literatura, no con intuición.</span></li>
+      <li><span class="chip confirmar">Por confirmar</span><span>Al menos dos casos de uso priorizados con barrera demostrada.</span></li>
+      <li><span class="chip curso">En curso</span><span>Una prueba de concepto que reduzca la incertidumbre técnica sobre la capa de representaciones y el linaje.</span></li>
+      <li><span class="chip confirmar">Por confirmar</span><span>Una propuesta escrita con diseño experimental lo bastante específico para que un tercero pueda refutarla.</span></li>
+    </ul>
+  </section>
+
+  <!-- 13 -->
+  <section id="referencias">
+    <header><span class="num">13</span><h2>Referencias</h2></header>
+    <ol class="refs">
+      <li>Ariza-Porras, C. et al. (2017). <i>CDCol: A Geoscience Data Cube that Meets Colombian Needs.</i> Advances in Computing (CCC 2017), CCIS 735, 87–99. <a href="https://doi.org/10.1007/978-3-319-66562-7_7">doi</a></li>
+      <li>Villamizar, M., Castro, H. et al. (2018). <i>Architecture for a Colombian Data Cube Using Satellite Imagery for Environmental Applications.</i> IGARSS 2018.</li>
+      <li>Giuliani, G. et al. (2019). <i>Paving the Way to Increased Interoperability of Earth Observations Data Cubes.</i> Data 4(3), 113. <a href="https://doi.org/10.3390/data4030113">doi</a></li>
+      <li>Dhu, T. et al. (2019). <i>National Open Data Cubes and Their Contribution to Country-Level Development Policies.</i> Data 4(4), 144. <a href="https://doi.org/10.3390/data4040144">doi</a></li>
+      <li>Sudmanns, M. et al. (2022). <i>Think global, cube local.</i> Big Earth Data. <a href="https://doi.org/10.1080/20964471.2022.2099236">doi</a></li>
+      <li>Ferreira, K. R. et al. (2020). <i>Earth Observation Data Cubes for Brazil.</i> Remote Sensing 12(24).</li>
+      <li>Sanchez, A. H. et al. (2020). <i>Comparison of Cloud Cover Detection Algorithms on Sentinel-2 Images of the Amazon Tropical Forest.</i> Remote Sensing 12(8), 1284. <a href="https://doi.org/10.3390/rs12081284">doi</a></li>
+      <li>Chatenoux, B. et al. (2021). <i>The Swiss Data Cube.</i> Scientific Data. <a href="https://doi.org/10.1038/s41597-021-01076-6">doi</a></li>
+      <li>Giuliani, G. et al. (2020). <i>Data Cube on Demand (DCoD).</i> JAG 87, 102035.</li>
+      <li>Marsocci, V. et al. (2024). <i>PANGAEA: A Global and Inclusive Benchmark for Geospatial Foundation Models.</i> arXiv:2412.04204.</li>
+      <li>Szwarcman, D. et al. (2024). <i>Prithvi-EO-2.0.</i> arXiv:2412.02732.</li>
+      <li>Brown, C. F. et al. (2025). <i>AlphaEarth Foundations.</i> arXiv:2507.22291.</li>
+      <li>Simoes, R. et al. (2021). <i>Satellite Image Time Series Analysis for Big Earth Observation Data.</i> Remote Sensing 13(13).</li>
+      <li>Appel, M. y Pebesma, E. (2019). <i>On-Demand Processing of Data Cubes with gdalcubes.</i> Data 4(3), 92.</li>
+      <li>Montero, D. et al. (2024). <i>Earth System Data Cubes.</i> arXiv:2408.02348.</li>
+      <li>Tseng, G. et al. (2025). <i>Galileo: Learning Global and Local Features of Many Remote Sensing Modalities.</i> arXiv:2502.09356.</li>
+      <li>Jakubik, J. et al. (2025). <i>TerraMind.</i> arXiv:2504.11171.</li>
+    </ol>
+  </section>
+
   <footer>
-    <span>Mapa y chat del cubo (con usuario autorizado): <a href="cubo/">abrir el cubo</a></span>
+    <span>Mapa y chat del cubo (con usuario autorizado): <a href="cubo/">abrir el cubo</a> · Código: <a href="https://github.com/maarojasga/cdcol-fm">maarojasga/cdcol-fm</a></span>
     <span>Cifras medidas en AWS entre el 18 de noviembre y el 14 de diciembre de 2026; las marcadas como estimadas no están medidas.</span>
   </footer>
 </main>
+</div>
 
 <script>
 (function () {
@@ -318,7 +607,6 @@ flowchart LR
       r.style.fill = es ? "var(--accent)" : "var(--radar-soft)";
       r.style.stroke = es ? "var(--accent)" : "var(--radar)";
       r.style.strokeWidth = es ? "0" : "0.5";
-      if (es) r.setAttribute("class", "e01");
       var t = document.createElementNS(ns, "title");
       t.textContent = "x" + c + "_y" + f + (es ? " · E01" : "");
       r.appendChild(t);
@@ -326,12 +614,56 @@ flowchart LR
     }
   }
 })();
-</script>
-<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
-<script>
-  // el diagrama se dibuja con mermaid; en el visor de artefactos lo hacía la plataforma
-  var oscuro = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  mermaid.initialize({ startOnLoad: true, theme: oscuro ? "dark" : "neutral", securityLevel: "strict" });
+
+(function () {
+  // cronograma por semana (1–17; la 9 es receso). e = ejecutado, p = principal, q = parcial
+  var filas = [
+    ["Ejecutado"],
+    ["Análisis de repositorio", 40, {1:"e",2:"e",3:"e"}],
+    ["PoC exploratoria (S2)", 35, {3:"e",4:"e",5:"e"}],
+    ["Bibliografía inicial", 25, {1:"e",2:"e",3:"e",4:"e",5:"e"}],
+    ["Planeado desde el 7 de septiembre"],
+    ["F0 Cierre arqueología", 15, {6:"p",7:"q"}],
+    ["F1 Revisión literatura", 60, {6:"q",7:"p",8:"p",10:"p",11:"p",12:"q"}],
+    ["F2 Discovery actores", 35, {8:"q",10:"q",11:"p",12:"p",13:"q"}],
+    ["F3 PoC evaluativa", 65, {11:"q",12:"p",13:"p",14:"p",15:"p",16:"q"}],
+    ["F4 Propuesta y defensa", 35, {14:"q",15:"q",16:"p",17:"p"}],
+    ["Reserva", 10, {16:"q",17:"q"}]
+  ];
+  var meses = [["ago–sep",5],["sep",3],["",1],["oct",4],["nov",4]];
+  var h = "<thead><tr><th></th>";
+  meses.forEach(function (m) { h += '<th colspan="' + m[1] + '">' + m[0] + "</th>"; });
+  h += "<th>h</th></tr><tr><th>Fase</th>";
+  for (var s = 1; s <= 17; s++) h += "<th" + (s === 9 ? ' class="r"' : "") + ">" + (s === 9 ? "R" : s) + "</th>";
+  h += "<th></th></tr></thead><tbody>";
+  filas.forEach(function (f) {
+    if (f.length === 1) { h += '<tr class="grupo"><td colspan="19">' + f[0] + "</td></tr>"; return; }
+    h += "<tr><td>" + f[0] + "</td>";
+    for (var s = 1; s <= 17; s++) {
+      var v = s === 9 ? "r" : (f[2][s] || "");
+      h += '<td class="c ' + v + '">' + (v && v !== "r" ? "<span></span>" : "") + "</td>";
+    }
+    h += '<td class="h">' + f[1] + "</td></tr>";
+  });
+  h += '<tr><td colspan="18" style="text-align:right"><b>Total</b></td><td class="h"><b>320</b></td></tr></tbody>';
+  document.getElementById("gantt").innerHTML = h;
+})();
+
+(function () {
+  // resalta en el índice la sección visible
+  var enlaces = document.querySelectorAll("nav.indice ol a");
+  if (!("IntersectionObserver" in window)) return;
+  var mapa = {};
+  enlaces.forEach(function (a) { mapa[a.getAttribute("href").slice(1)] = a; });
+  var obs = new IntersectionObserver(function (entradas) {
+    entradas.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      enlaces.forEach(function (a) { a.classList.remove("activo"); });
+      if (mapa[e.target.id]) mapa[e.target.id].classList.add("activo");
+    });
+  }, { rootMargin: "-10% 0px -80% 0px" });
+  document.querySelectorAll("main section[id]").forEach(function (s) { obs.observe(s); });
+})();
 </script>
 </body>
 </html>
