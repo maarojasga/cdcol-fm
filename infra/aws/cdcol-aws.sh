@@ -290,7 +290,7 @@ case "${1:-}" in
     aws cloudformation deploy --stack-name "$PILA_WEB" \
       --template-file "$RAIZ/infra/aws/web.yaml" \
       --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset \
-      --parameter-overrides Dominio="$dominio" CertificadoArn="$cert" ZonaDns="$zona"
+      --parameter-overrides DominioPropio="$dominio" CertificadoArn="$cert" ZonaDns="$zona"
     publicar_web
     ;;
 
