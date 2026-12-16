@@ -248,39 +248,41 @@ case "${1:-}" in
     # usa certificados de ahí) y el dominio en CloudFront, Cognito, la API y el DNS. Se puede
     # correr varias veces: retoma donde quedó
     dominio="${2:?uso: dominio DOMINIO (p. ej. alejandrarojas.co)}"
+    # en Windows la CLI termina las líneas en \r: se quita para que no entre a ids ni al JSON
     zona=$(aws route53 list-hosted-zones-by-name --dns-name "$dominio" \
-      --query "HostedZones[?Name=='$dominio.'].Id|[0]" --output text)
+      --query "HostedZones[?Name=='$dominio.'].Id|[0]" --output text | tr -d '\r')
     if [ -z "$zona" ] || [ "$zona" = None ]; then
       zona=$(aws route53 create-hosted-zone --name "$dominio" \
-        --caller-reference "cdcol-fm-$(date +%s)" --query HostedZone.Id --output text)
+        --caller-reference "cdcol-fm-$(date +%s)" --query HostedZone.Id --output text | tr -d '\r')
       echo "Zona DNS creada en Route 53 ($zona)"
     fi
     zona="${zona##*/}"
     echo "Servidores de nombres que van en Hostinger (Dominios > $dominio > DNS / Nameservers):"
     aws route53 get-hosted-zone --id "$zona" --query "DelegationSet.NameServers" --output text \
-      | tr '\t' '\n' | sed 's/^/  /'
+      | tr -d '\r' | tr '\t' '\n' | sed 's/^/  /'
 
     cert=$(aws acm list-certificates --region us-east-1 \
       --certificate-statuses ISSUED PENDING_VALIDATION \
-      --query "CertificateSummaryList[?DomainName=='$dominio'].CertificateArn|[0]" --output text)
+      --query "CertificateSummaryList[?DomainName=='$dominio'].CertificateArn|[0]" --output text \
+      | tr -d '\r')
     if [ -z "$cert" ] || [ "$cert" = None ]; then
       cert=$(aws acm request-certificate --region us-east-1 --domain-name "$dominio" \
         --subject-alternative-names "www.$dominio" --validation-method DNS \
-        --query CertificateArn --output text)
+        --query CertificateArn --output text | tr -d '\r')
       echo "Certificado pedido; esperando sus registros de validación..."
       sleep 15
     fi
     # los registros con que ACM comprueba que el dominio es tuyo, en la zona (idempotente)
     aws acm describe-certificate --region us-east-1 --certificate-arn "$cert" \
       --query "Certificate.DomainValidationOptions[].ResourceRecord.[Name,Value]" --output text \
-      | sort -u | while read -r nombre valor; do
+      | tr -d '\r' | sort -u | while read -r nombre valor; do
         [ -n "$nombre" ] || continue
         aws route53 change-resource-record-sets --hosted-zone-id "$zona" --change-batch \
           "{\"Changes\":[{\"Action\":\"UPSERT\",\"ResourceRecordSet\":{\"Name\":\"$nombre\",\"Type\":\"CNAME\",\"TTL\":300,\"ResourceRecords\":[{\"Value\":\"$valor\"}]}}]}" \
           >/dev/null
       done
     estado=$(aws acm describe-certificate --region us-east-1 --certificate-arn "$cert" \
-      --query Certificate.Status --output text)
+      --query Certificate.Status --output text | tr -d '\r')
     if [ "$estado" != ISSUED ]; then
       echo "Certificado: $estado. Pon los servidores de nombres de arriba en Hostinger y vuelve"
       echo "a correr '$0 dominio $dominio' cuando el DNS cambie (de minutos a unas horas)."
