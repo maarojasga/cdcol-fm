@@ -93,11 +93,14 @@ const conSesion = () => Boolean(CONFIG.cognito && sesion.token);
 async function api(ruta, opciones = {}, exigeSesion = false) {
   if (!(await asegurarSesion(exigeSesion))) return new Promise(() => {}); // se fue a iniciar sesión
   const cabeceras = { ...(opciones.headers || {}) };
-  if (conSesion()) cabeceras.Authorization = `Bearer ${sesion.token}`;
+  const conToken = conSesion();
+  if (conToken) cabeceras.Authorization = `Bearer ${sesion.token}`;
   const r = await fetch(`${CONFIG.api || ""}${ruta}`, { ...opciones, headers: cabeceras });
   if (r.status === 401 && CONFIG.cognito) {
     sesion.borrar();
-    if (PUBLICO && !exigeSesion) return api(ruta, opciones); // sesión vencida: sigue de visitante
+    // sesión vencida: se reintenta una vez como visitante. Si el pedido ya iba sin token, el
+    // servidor no deja entrar visitantes (p. ej. aún no tiene CDCOL_PUBLICO): se inicia sesión
+    if (PUBLICO && !exigeSesion && conToken) return api(ruta, opciones);
     await entrar();
     return new Promise(() => {});
   }
